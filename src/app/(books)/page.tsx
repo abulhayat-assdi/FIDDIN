@@ -1,0 +1,91 @@
+'use client';
+import Link from 'next/link';
+import { useMemo, useState, useSyncExternalStore } from 'react';
+import { Check, ChevronLeft, ChevronRight, CircleAlert, Download, Ellipsis, Landmark, List, Package } from 'lucide-react';
+import { setScope, useScope, useSnap } from '@/lib/store';
+import { alerts, balanceOf, cashOf, duesOf, inScope, isLow, moneyIn, monthly, ownersNow, spending, type Alert } from '@/lib/derive';
+import { longMonth, money, MONTHS, niceDay } from '@/lib/format';
+import { pair, shade } from '@/lib/colour';
+import { cx, Empty, Head, Mark, Meter, PHONE, Roll, Row, Seg, Tile, useColour } from '@/components/ui';
+import { FlowChart } from '@/components/chart';
+import { EntryRow } from '@/components/entry-row';
+import { KINDS, openEntry } from '@/components/entries';
+import { editProduct, showProduct } from '@/components/editors';
+import { openFinder } from '@/components/search';
+import { useGo } from '@/components/panels';
+
+const watchPhone = (f: () => void) => { const m = matchMedia(PHONE); m.addEventListener('change', f); return () => m.removeEventListener('change', f); };
+let keptSplit: 'account' | 'business' = 'account', keptMonth = '';
+
+const Fact = ({ to, label, v, note, bad }: { to: string; label: string; v: number; note?: string; bad?: boolean }) => <li><Link href={to} className="-mx-2.5 flex min-h-[52px] items-center gap-3 rounded-xl px-2.5 py-2 leading-tight hover:bg-fill"><span className="flex-1">{label}{note && <small className={cx('block text-sm', bad ? 'text-bad' : 'text-mute')}>{note}</small>}</span><span className="num font-semibold">{money(v)}</span></Link></li>;
+
+export default function Home() {
+  const s = useSnap(), scope = useScope(), go = useGo(), small = useSyncExternalStore(watchPhone, () => matchMedia(PHONE).matches, () => false);
+  const [month, setMonth] = useState(keptMonth || s.today.slice(0, 7)), months = useMemo(() => monthly(s, scope, small ? 6 : 12), [s, scope, small]);
+  const at = Math.max(0, months.findIndex((m) => m.month === month) < 0 ? months.length - 1 : months.findIndex((m) => m.month === month)), now = months[at], before = months[at - 1];
+  const pick = (i: number) => { keptMonth = months[i].month; setMonth(keptMonth); };
+  const owe = duesOf(s, scope, 1100), pay = duesOf(s, scope, 2000), sum = (l: { amount: number }[]) => l.reduce((t, d) => t + d.amount, 0), late = (l: { overdue: number }[]) => l.reduce((t, d) => t + d.overdue, 0);
+  const goods = s.products.filter(inScope(scope)), low = goods.filter(isLow).length, need = alerts(s, scope).slice(0, 8), recent = s.recent.filter((e) => scope === null || e.businesses.includes(scope)).slice(0, 7);
+  const spent = spending(s, scope, now.month), name = longMonth(now.month).split(' ')[0], live = s.businesses.filter((b) => b.active);
+  const alertRow = (a: Alert, i: number) => {
+    const t = a.kind === 'collect' ? [`Collect from ${a.name}`, `Was due ${niceDay(a.date)}`] : a.kind === 'pay' ? [`Pay ${a.name}`, `Was due ${niceDay(a.date)}`] : a.kind === 'stock' ? [`${a.name} is running low`, `${a.left} left`] : a.kind === 'backup' ? ['Download a backup', a.date ? `Last one ${niceDay(a.date)}` : 'None made yet'] : [`Agreement with ${a.name}`, `Ends ${niceDay(a.date)}`];
+    const run = () => (a.kind === 'collect' || a.kind === 'pay' ? openEntry(a.kind === 'collect' ? 'receive_due' : 'pay_due', { pick: `${a.party_id}|${a.business_id}` }) : a.kind === 'stock' ? showProduct(a.id!) : go(a.kind === 'backup' ? '/settings?tab=books' : '/loans'));
+    return <Row key={i} onClick={run} lead={<Mark tone={a.kind === 'backup' ? undefined : 'warn'} icon={a.kind === 'stock' ? Package : a.kind === 'agreement' ? Landmark : a.kind === 'backup' ? Download : CircleAlert} />} title={t[0]} sub={t[1]} end={a.amount ? <span className="num font-semibold">{money(a.amount)}</span> : undefined} />;
+  };
+  return (
+    <div className="flex flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_268px] lg:gap-x-8 xl:grid-cols-[minmax(0,1fr)_304px] xl:gap-x-11">
+      <div className="min-w-0 max-lg:contents">
+        <Start />
+        <Hand key={scope ?? 'all'} />
+        <section className="order-3 mb-9">
+          <div className="mb-3 -ml-2.5 flex items-center"><button className="btn btn-ghost btn-icon disabled:opacity-30!" aria-label="Month before" disabled={!at} onClick={() => pick(at - 1)}><ChevronLeft size={18} aria-hidden /></button><h2 className="min-w-[150px] text-center text-lg" aria-live="polite">{longMonth(now.month)}</h2><button className="btn btn-ghost btn-icon disabled:opacity-30!" aria-label="Month after" disabled={at === months.length - 1} onClick={() => pick(at + 1)}><ChevronRight size={18} aria-hidden /></button></div>
+          <dl className="mb-4 grid grid-cols-3 gap-x-2.5 md:flex md:gap-x-12">
+            {([['Earned', now.income, 'size-[11px] rounded bg-hue'], ['Spent', now.expense, 'size-[11px] rounded bg-out'], ['Profit', now.profit, 'w-3.5 border-t-[2.5px] border-ink']] as const).map(([k, v, look]) => <div key={k}><dt className="flex items-center gap-2 text-[15px] text-mute"><i className={look} aria-hidden />{k}</dt><dd className="mt-0.5"><Roll whole v={v} className={cx('text-[clamp(17px,5.4vw,24px)] md:text-2xl', k === 'Profit' && v < 0 && 'text-bad')} />{k === 'Profit' && before && (before.profit !== 0 || v !== 0) && <small className="mt-1 block text-sm leading-tight text-mute">{v === before.profit ? 'Same as ' : `${money(Math.round(Math.abs(v - before.profit) / 100) * 100)} ${v > before.profit ? 'more' : 'less'} than `}{MONTHS[Number(before.month.slice(5)) - 1].slice(0, 3)}</small>}</dd></div>)}
+          </dl>
+          <FlowChart series={months} chosen={at} pick={pick} />
+        </section>
+        <section className="order-6 mb-9 grid gap-x-11 gap-y-9 lg:grid-cols-2">
+          {scope === null && live.length > 1 && <div className="min-w-0"><Head>Businesses in {name}</Head><ul>{live.map((b) => { const m = monthly(s, b.id, 12).find((x) => x.month === now.month)!; return <Row key={b.id} onClick={() => setScope(b.id)} lead={<Tile id={b.id} />} title={b.name} sub={m.income || m.expense ? `${money(m.income)} in, ${money(m.expense)} out` : 'No activity'} end={<><span className={cx('num font-semibold', m.profit < 0 && 'text-bad')}>{money(m.profit)}</span><small className="block text-sm text-mute">{m.profit < 0 ? 'loss' : 'profit'}</small></>} />; })}</ul></div>}
+          <div className="min-w-0"><Head>Where money went in {name}</Head>{spent.length ? <ul>{spent.slice(0, 7).map((x) => <li key={x.id} className="py-2"><Link href={`/records?account=${x.id}`} className="block rounded-lg"><span className="mb-1.5 flex justify-between gap-3"><span className="truncate">{x.name}</span><span className="num font-semibold">{money(x.amount)}</span></span><Meter part={x.amount / spent[0].amount} /></Link></li>)}</ul> : <p className="text-mute">Nothing spent in {name}.</p>}</div>
+        </section>
+        <section className="order-9 mb-9"><Head action={recent.length > 0 && <Link href="/records" className="btn btn-ghost btn-sm">All records</Link>}>Latest entries</Head>{recent.length ? <ul>{recent.map((e) => <EntryRow key={e.id} e={e} day />)}</ul> : <Empty icon={List}>Your entries will be listed here.</Empty>}</section>
+      </div>
+      <div className="min-w-0 max-lg:contents lg:border-l lg:border-line lg:pl-6 xl:pl-8">
+        <section className="order-2 mb-9"><h3 className="mb-2.5 max-lg:sr-only">Make an entry</h3>
+          <div className="grid grid-cols-4 gap-1 lg:-mx-2.5 lg:grid-cols-1 xl:grid-cols-2">{([['sale', 'New sale'], ['expense', 'Expense'], ['income', 'Income'], ['purchase', 'Buy stock'], ['receive_due', 'Due received'], ['pay_due', 'Pay supplier'], ['transfer', 'Move money'], ['', 'More']] as const).map(([k, t]) => { const Icon = k ? KINDS[k].icon : Ellipsis; return <button key={t} type="button" onClick={() => (k ? openEntry(k) : openFinder())} className="flex min-h-[46px] items-center gap-2.5 rounded-xl px-2.5 text-left font-medium hover:bg-fill max-lg:flex-col max-lg:gap-1.5 max-lg:px-0.5 max-lg:py-2 max-lg:text-center max-lg:text-sm max-lg:leading-[1.15]"><i className="grid size-[50px] flex-none place-items-center rounded-[17px] bg-wash lg:size-8 lg:rounded-[10px]"><Icon className="size-[21px] lg:size-[17px]" strokeWidth={1.75} aria-hidden /></i>{t}</button>; })}</div></section>
+        <section className="order-4 mb-9"><h3 className="mb-1.5">Needs attention</h3>{need.length ? <ul>{need.map(alertRow)}</ul> : <p className="text-mute">Nothing is overdue or running low.</p>}</section>
+        <section className="order-5 mb-9"><h3 className="mb-1.5">Owed and held</h3><ul><Fact to="/dues" label="Customers owe you" v={sum(owe)} note={late(owe) ? `${money(late(owe))} overdue` : ''} bad /><Fact to="/dues" label="You owe suppliers" v={sum(pay)} note={late(pay) ? `${money(late(pay))} overdue` : ''} bad /><Fact to="/products" label="Stock at cost" v={goods.reduce((t, p) => t + p.value, 0)} note={low ? `${low} running low` : ''} bad /><Fact to="/loans" label="Loans to repay" v={-balanceOf(s, scope, 2100)} />{balanceOf(s, scope, 1400) > 0 && <Fact to="/loans" label="Invested elsewhere" v={balanceOf(s, scope, 1400)} />}</ul></section>
+        {scope === null && <section className="order-9 mb-9"><h3 className="mb-1.5">Owners</h3><ul>{ownersNow(s).map((o) => <Fact key={o.id} to="/owners" label={o.name} v={o.balance} note={`${o.share}% share`} />)}</ul></section>}
+      </div>
+    </div>
+  );
+}
+
+function Hand() {
+  const s = useSnap(), scope = useScope(), c = useColour(), go = useGo(), [split, setSplit] = useState(keptSplit), [hot, setHot] = useState<number | null>(null), live = s.businesses.filter((b) => b.active), many = scope === null && live.length > 1;
+  const accounts = moneyIn(s, scope), byAccount = !many || split === 'account'; let step = 0;
+  const parts = byAccount ? accounts.map((a) => ({ id: a.id, name: a.name, v: a.balance, colour: shade(a.balance > 0 ? step++ : 0, c.of(scope), c.dark), run: () => go(`/records?account=${a.id}`) })) : live.map((b) => ({ id: b.id, name: b.name, v: cashOf(s, b.id), colour: pair(c.of(b.id))[0], run: () => setScope(b.id) }));
+  const plus = parts.filter((p) => p.v > 0), total = plus.reduce((t, p) => t + p.v, 0), zero = parts.filter((p) => !p.v);
+  return (
+    <section className="order-1 mb-9">
+      <div className="flex min-h-[38px] items-center justify-between gap-3"><h2 className="text-lg">Money in hand</h2>{many && <Seg small label="Split by" value={split} onChange={(v) => { keptSplit = v; setSplit(v); }} items={[['account', 'By account'], ['business', 'By business']]} />}</div>
+      <Roll whole v={cashOf(s, scope)} className={cx('mt-0.5 mb-4 block text-[clamp(40px,12.5vw,60px)] md:mb-5 md:text-[clamp(44px,5.4vw,68px)]', cashOf(s, scope) < 0 && 'text-bad')} />
+      <div className={cx('flex h-[34px] gap-0.5', !plus.length && 'rounded-lg bg-fill')} aria-hidden>{plus.map((p) => { const pct = Math.min(plus.length > 1 ? 99 : 100, Math.round((p.v / total) * 100)), [bg, ink] = pair(p.colour); return <button key={p.id} type="button" tabIndex={-1} onClick={p.run} onPointerEnter={() => setHot(p.id)} onPointerLeave={() => setHot(null)} className={cx('min-w-[5px] overflow-hidden rounded-md text-left indent-2.5 text-sm font-semibold transition-opacity', hot !== null && hot !== p.id && 'opacity-35')} style={{ flex: `${p.v} 0 0`, background: bg, color: ink }}>{pct >= 9 && `${pct}%`}</button>; })}</div>
+      <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2.5 md:gap-x-[30px]">{parts.filter((p) => p.v).map((p) => <button key={p.id} type="button" onClick={p.run} onPointerEnter={() => setHot(p.id)} onPointerLeave={() => setHot(null)} className="-mx-1.5 -my-1 flex min-h-[44px] gap-2.5 rounded-lg px-1.5 py-1 text-left hover:bg-fill"><i aria-hidden className="mt-1 size-[11px] rounded" style={{ background: p.colour }} /><span><small className="block text-sm text-mute">{p.name}</small><b className={cx('num mt-0.5 block text-[17px] font-semibold', p.v < 0 && 'text-bad')}>{money(p.v)}</b></span></button>)}</div>
+      {zero.length > 0 && <p className="mt-3 text-sm text-mute">Nothing in {zero.map((z) => z.name).join(', ')}</p>}
+    </section>
+  );
+}
+
+/** For books that are still empty: what to do first, ticked off from the real data. */
+function Start() {
+  const s = useSnap(), scope = useScope(), go = useGo(), [off, setOff] = useState(() => { try { return localStorage.getItem('steps') === 'off'; } catch { return false; } });
+  const steps = [
+    { done: s.balances.length > 0, t: 'Put in your opening balances', n: 'What is in cash, bank and mobile accounts today', b: 'Add balance', run: () => openEntry('opening') },
+    { done: s.products.length > 0, t: 'Add what you sell', n: 'A name and a sale price are enough', b: 'Add product', run: () => editProduct(null) },
+    { done: s.recent.some((e) => !e.kind.startsWith('opening')), t: 'Record the first sale or expense', n: 'After that, every number on this page fills in by itself', b: 'New entry', run: () => openFinder() },
+    { done: !!(s.settings.invoice_phone || s.settings.invoice_address), t: 'Put your address and phone on invoices', n: 'Customers see it on every bill', b: 'Add details', run: () => go('/settings?tab=invoice') }], left = steps.filter((x) => !x.done).length;
+  if (off || scope !== null || !left) return null;
+  return <section className="order-0 mb-8 rounded-[18px] bg-wash p-5 md:p-6"><div className="flex items-center justify-between"><h2>{left === 4 ? 'Set up your books' : `${left} of 4 steps left`}</h2><button className="btn btn-ghost btn-sm" onClick={() => { try { localStorage.setItem('steps', 'off'); } catch {} setOff(true); }}>Hide</button></div>
+    <ol className="mt-3">{steps.map((x, i) => <li key={x.t} className="flex min-h-[58px] flex-wrap items-center gap-3.5 border-t border-hue/16 py-2"><i className={cx('grid size-[26px] flex-none place-items-center rounded-full text-sm font-semibold not-italic', x.done ? 'bg-accent text-accent-ink' : 'border-2 border-hue/55')}>{x.done ? <Check size={15} aria-label="Done" /> : i + 1}</i><span className={cx('min-w-[180px] flex-1', x.done && 'text-mute')}><span className="block font-medium">{x.t}</span>{!x.done && <small className="block text-sm text-mute">{x.n}</small>}</span>{!x.done && <button className="btn btn-sm bg-sheet" onClick={x.run}>{x.b}</button>}</li>)}</ol></section>;
+}

@@ -1,0 +1,23 @@
+// How long a person waits, on a mid-range phone, with the database 80 ms away: node tests/app-speed.mjs [database delay in ms]
+import { launch } from './browser.mjs';
+import { api, site } from './server.mjs';
+import { demo } from './demo.mjs';
+const delay = Number(process.argv[2] || 80); await demo('speed_app');
+const a = await api('speed_app', 4900, { delay, life: 3600 }), w = await site(4901, 4900), b = await launch(), c = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }), p = await c.newPage(), base = 'http://localhost:4901/';
+const slow = async (pg) => { const s = await c.newCDPSession(pg); await s.send('Emulation.setCPUThrottlingRate', { rate: 4 }); await s.send('Network.emulateNetworkConditions', { offline: false, latency: 60, downloadThroughput: 1.25e6, uploadThroughput: 5e5 }); };
+await slow(p); let sent = 0; p.on('response', async (r) => { sent += Number(r.headers()['content-length'] || 0); });
+const time = async (label, act, seen, n = 3) => { const t = []; for (let i = 0; i < n; i++) { const s = performance.now(); await act(i); await seen(i); t.push(performance.now() - s); await p.waitForTimeout(250); } console.log(label.padEnd(52), Math.round(t.sort((x, y) => x - y)[Math.floor(n / 2)]) + ' ms'); };
+console.log(`phone with a 4 times slower processor, 10 Mbit/s and 60 ms network, database another ${delay} ms`);
+await time('first visit ever, until the sign in page', () => p.goto(base), () => p.waitForSelector('[type=email]'), 1); console.log('downloaded'.padEnd(52), Math.round(sent / 1024) + ' KB');
+await p.fill('[type=email]', 'hayat@example.com'); await p.fill('input[autocomplete=current-password]', 'sample-only-1');
+await time('sign in, until the numbers show', () => p.click('button:text-is("Sign in")'), () => p.waitForSelector('main >> text=Money in hand'), 1);
+await p.evaluate(() => navigator.serviceWorker.ready); await p.waitForTimeout(1500);
+await time('opening the app again, until the numbers show', () => p.goto(base), () => p.waitForSelector('main >> text=Money in hand'));
+await p.waitForTimeout(1200); const tab = (x) => p.click(`[aria-label=Main] >> text=${x}`);
+await time('Home to Records', async () => { await tab('Home'); await p.waitForSelector('main >> text=Money in hand'); await p.waitForTimeout(100); }, async () => {}, 1);
+for (const [x, y] of [['Records', 'h2:text("Today")'], ['Invoices', 'main >> text=New sale'], ['Home', 'main >> text=Money in hand']]) await time(`tap ${x}, until it shows`, () => tab(x), () => p.waitForSelector(y), 1);
+await time('switch business', async (i) => { await p.click('header >> [aria-haspopup=menu]'); await p.click(`[role=menuitemradio] >> nth=${i + 1}`); }, () => p.waitForTimeout(0));
+await p.click('header >> [aria-haspopup=menu]'); await p.click('[role=menuitemradio] >> nth=2');
+await p.locator('main').getByRole('button', { name: 'Income', exact: true }).click(); const d = p.getByRole('dialog'); await d.getByLabel('Amount', { exact: true }).fill('10'); await d.locator('label', { hasText: 'Other income' }).click();
+await time('save an entry, until the new numbers show', () => d.getByRole('button', { name: 'Save', exact: true }).click(), () => d.waitFor({ state: 'detached' }), 1);
+await b.close(); w.close(); await a.close(); process.exit();
