@@ -61,7 +61,7 @@ The site can already be added to a phone's home screen and opens without a conne
 
 ## Putting a new version online
 
-Push to `main`: Cloudflare builds and publishes it by itself. The free plan gives 3,000 build minutes a month, one build at a time. A change that needs a new migration goes into Supabase before the push.
+Push to `main`: Cloudflare builds and publishes it by itself, as long as the project is connected to this repository (Settings, Builds). A project made by copying the repository's public address is not connected and stays on its first version. The free plan gives 3,000 build minutes a month, one build at a time. A change that needs a new migration goes into Supabase before the push.
 
 The app started on Netlify, whose free plan does not build a private repository for commits by anyone outside its team. `netlify.toml` stays until that site is closed.
 
