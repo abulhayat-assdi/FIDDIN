@@ -27,8 +27,8 @@ test('a backup restores into an empty database with the same numbers, and work g
   const N = await b.user('hayat@example.com');
   await b.q("select books.add_member('hayat@example.com', 'HAYAT')");
   const x = await a.read(H, 'snapshot'), y = await b.read(N, 'snapshot'), sort = (l) => l.map((r) => JSON.stringify(r)).sort();
-  for (const k of ['settings', 'owners', 'businesses', 'accounts', 'parties', 'products', 'employees', 'assets', 'agreements', 'recent', 'subscriptions']) assert.deepEqual(y[k], x[k], k);
-  for (const k of ['balances', 'months', 'dues', 'positions']) assert.deepEqual(sort(y[k]), sort(x[k]), k);
+  for (const k of ['settings', 'owners', 'businesses', 'accounts', 'parties', 'products', 'employees', 'assets', 'agreements', 'recent', 'subscriptions', 'shares']) assert.deepEqual(y[k], x[k], k);
+  for (const k of ['balances', 'months', 'dues', 'positions', 'profits', 'stakes', 'funds', 'paid', 'loan_paid']) assert.deepEqual(sort(y[k]), sort(x[k]), k);
   assert.throws(() => psql('backup_to', ['-f', '/tmp/backup-test.sql']), /already has entries/);
   const r = await b.write(N, 'sale', { day: y.today, business_id: 2, money: 1000, paid: 100, items: [{ description: 'After the restore', qty: '1', price: 100 }] });
   assert.equal(r.result.number, 'AG-0023');
@@ -38,13 +38,13 @@ test('a backup restores into an empty database with the same numbers, and work g
 
 test('a backup made before a column or table existed still restores', async () => {
   const file = JSON.parse(readFileSync('/tmp/backup-test.json', 'utf8'));
-  delete file.tables.subscriptions; for (const b of file.tables.businesses) delete b.subscriptions;
+  delete file.tables.share_sets; delete file.tables.shares; delete file.tables.subscriptions; for (const b of file.tables.businesses) delete b.subscriptions;
   file.tables.accounts = file.tables.accounts.filter((a) => a.id !== 4050);
   file.tables.lines = file.tables.lines.filter((l) => !file.tables.txns.some((t) => t.id === l.txn_id && t.kind === 'subscription')); file.tables.txns = file.tables.txns.filter((t) => t.kind !== 'subscription');
   writeFileSync('/tmp/backup-old.json', JSON.stringify(file));
   writeFileSync('/tmp/backup-old.sql', execFileSync('node', [new URL('../scripts/restore.mjs', import.meta.url).pathname, '/tmp/backup-old.json'], { maxBuffer: 1e9 }));
   const b = await fresh('backup_old'); psql('backup_old', ['-f', '/tmp/backup-old.sql']);
-  assert.deepEqual((await b.q('select distinct subscriptions from books.businesses')), [{ subscriptions: false }]); await b.end();
+  assert.deepEqual((await b.q('select distinct subscriptions from books.businesses')), [{ subscriptions: false }]); assert.deepEqual(await b.q('select t.business_id as b, h.owner_id as o, h.share::int as s from books.share_sets t join books.shares h on h.set_id = t.id order by h.id'), [{ b: 1, o: 1, s: 50 }, { b: 1, o: 2, s: 50 }, { b: 2, o: null, s: 100 }, { b: 3, o: null, s: 100 }, { b: 4, o: null, s: 100 }]); await b.end();
 });
 
 test('the details file for FIDDIN runs as it stands', async () => {

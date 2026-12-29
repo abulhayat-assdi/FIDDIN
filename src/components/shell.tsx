@@ -11,7 +11,7 @@ import { money } from '@/lib/format';
 import { cx, Seg, Tile, Toast, Waiting } from './ui';
 import { isOpen, Panels } from './panels';
 import { openFinder } from './search';
-import { PAGES } from './nav';
+import { PAGES, pagesFor } from './nav';
 import { Login, NewPassword } from './login';
 import { FirstRun } from './first-run';
 
@@ -47,7 +47,7 @@ function Switcher({ compact }: { compact?: boolean }) {
       <button type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} className={cx('flex min-h-[50px] items-center gap-2.5 rounded-xl py-1.5 pr-2 pl-1.5 text-left hover:bg-hue/12 aria-expanded:bg-hue/12', compact ? 'max-w-full' : 'w-full')}>
         <Tile id={scope} /><span className="min-w-0 flex-1"><strong className="block truncate text-[17px] leading-[1.15] font-semibold">{current?.name || s.settings.company_name}</strong><small className="mt-0.5 block truncate text-[13.5px] leading-tight text-mute">{current ? s.settings.company_name : 'All businesses'}</small></span><ChevronsUpDown size={16} className="flex-none text-mute" aria-hidden />
       </button>
-      {open && <div role="menu" aria-label="Choose a business" className="absolute top-full left-0 z-60 mt-1 max-h-[70vh] w-[308px] max-w-[calc(100vw-24px)] animate-drop overflow-y-auto rounded-2xl bg-raise p-[7px] shadow-float">{item(null, 'All businesses')}{s.businesses.filter((b) => b.active).map((b) => item(b.id, b.name))}</div>}
+      {open && <div role="menu" aria-label="Choose a business" className="absolute top-full left-0 z-60 mt-1 max-h-[70vh] w-[308px] max-w-[calc(100vw-24px)] animate-drop overflow-y-auto rounded-2xl bg-raise p-[7px] shadow-float">{item(null, 'All businesses')}{s.businesses.filter((b) => b.active).sort((a, b) => Number(b.head_office) - Number(a.head_office) || a.id - b.id).map((b) => item(b.id, b.name))}</div>}
     </div>
   );
 }
@@ -61,7 +61,7 @@ const SOON: Record<string, () => void> = {
 function Books({ children }: { children: ReactNode }) {
   const s = useSnap(), path = usePathname().replace(/\/$/, '') || '/', scope = useScope(), stale = useStore((x) => x.stale), late = duesOf(s, scope, 1100).concat(duesOf(s, scope, 2000)).filter((d) => d.overdue).length;
   const page = PAGES.find((p) => p.path === path), sheet = useRef<HTMLDivElement>(null), one = s.businesses.find((b) => b.id === scope), title = path === '/invoice' ? 'Invoice' : path === '/more' ? 'More' : page?.name || '';
-  useEffect(() => { sheet.current?.scrollTo(0, 0); }, [path]);
+  useEffect(() => { sheet.current?.scrollTo(0, 0); window.scrollTo(0, 0); }, [path, scope]);
   useEffect(() => { document.title = `${title === 'Home' ? '' : title + ', '}${s.settings.company_name}`; }, [title, s.settings.company_name]);
   useEffect(() => {
     const id = setTimeout(() => warm('invoices', {}), 1500);
@@ -72,8 +72,8 @@ function Books({ children }: { children: ReactNode }) {
     window.addEventListener('keydown', key);
     return () => { clearTimeout(id); window.removeEventListener('keydown', key); };
   }, []);
-  const tab = (to: string, text: string, Icon: typeof Plus, on: boolean) => <Link href={to} aria-current={on ? 'page' : undefined} className={cx('flex min-h-[56px] flex-col items-center justify-center gap-[3px] rounded-[18px] text-[13px]', on ? 'bg-wash font-semibold' : 'font-medium text-mute')}><Icon size={21} strokeWidth={1.75} aria-hidden />{text}</Link>;
-  const tabs = ['/', '/records', '/invoices'];
+  const tab = (to: string, text: string, Icon: typeof Plus, on: boolean) => <Link href={to} aria-current={on ? 'page' : undefined} className={cx('flex min-h-[56px] flex-col items-center justify-center gap-[3px] rounded-[18px] text-[13px] transition-transform duration-100 active:scale-95', on ? 'bg-wash font-semibold' : 'font-medium text-mute')}><Icon size={21} strokeWidth={1.75} aria-hidden />{text}</Link>;
+  const tabs = ['/', '/records', '/profit'];
   return (
     <div className="md:flex">
       <a href="#main" className="fixed -top-16 left-3 z-[99] rounded-xl bg-ink px-4 py-3 text-sheet focus:top-3">Skip to the page</a>
@@ -81,7 +81,7 @@ function Books({ children }: { children: ReactNode }) {
         <Switcher />
         <button type="button" onClick={() => openFinder(true)} className="flex min-h-[40px] items-center gap-2.5 rounded-xl bg-sheet/60 px-2.5 text-mute hover:bg-sheet"><Search size={18} aria-hidden />Search<kbd className="ml-auto font-sans text-[12.5px] text-faint">Ctrl K</kbd></button>
         <nav aria-label="Pages" className="-mx-1 mt-1 flex-1 overflow-y-auto px-1 [scrollbar-width:thin]">
-          {PAGES.map((p) => <Link key={p.path} href={p.path} onPointerEnter={SOON[p.path]} aria-current={p.path === path ? 'page' : undefined} className={cx('flex min-h-[36px] items-center gap-[11px] rounded-[10px] px-2.5 whitespace-nowrap', p.gap && 'mt-2.5', p.path === path ? 'bg-sheet font-semibold shadow-[0_1px_2px_rgb(15_28_24/.14)]' : 'hover:bg-hue/11')}><p.icon size={18} strokeWidth={1.75} aria-hidden className={cx('flex-none', p.path === path ? 'text-accent-text' : 'text-mute')} />{p.name}{p.path === '/dues' && late > 0 && <span className="ml-auto grid h-[21px] min-w-[21px] place-items-center rounded-full bg-bad/14 px-1.5 text-[13px] font-semibold text-bad" aria-label={`${late} overdue`}>{late}</span>}</Link>)}
+          {pagesFor(s, scope).map((p, i, l) => <Link key={p.path} href={p.path} onPointerEnter={SOON[p.path]} aria-current={p.path === path ? 'page' : undefined} className={cx('flex min-h-[35px] items-center gap-[11px] rounded-[10px] px-2.5 whitespace-nowrap', i > 0 && l[i - 1].group !== p.group && 'mt-2.5', p.path === path ? 'bg-sheet font-semibold shadow-[0_1px_2px_rgb(15_28_24/.14)]' : 'hover:bg-hue/11')}><p.icon size={18} strokeWidth={1.75} aria-hidden className={cx('flex-none', p.path === path ? 'text-accent-text' : 'text-mute')} />{p.name}{p.path === '/dues' && late > 0 && <span className="ml-auto grid h-[21px] min-w-[21px] place-items-center rounded-full bg-bad/14 px-1.5 text-[13px] font-semibold text-bad" aria-label={`${late} overdue`}>{late}</span>}</Link>)}
         </nav>
         <div className="flex items-center gap-2 pl-2.5"><span className="min-w-0 flex-1 truncate text-sm text-mute">{s.user.name || s.user.email}</span><ThemeButton /></div>
       </aside>
@@ -89,7 +89,7 @@ function Books({ children }: { children: ReactNode }) {
         <header className="noprint sticky top-0 z-25 flex items-center gap-1 bg-frame px-3 pt-[calc(8px+env(safe-area-inset-top))] pb-2 md:z-20 md:gap-3 md:bg-sheet md:px-[30px] md:pt-4 md:pb-3">
           <div className="min-w-0 flex-1 md:hidden"><Switcher compact /></div>
           <h1 className="whitespace-nowrap max-md:sr-only">{title}</h1>
-          {one && page?.scoped && <button type="button" onClick={() => setScope(null)} aria-label={`Showing ${one.name}. Show all businesses`} className="flex min-h-[34px] items-center gap-[7px] rounded-full bg-wash pr-2 pl-[5px] text-[15px] font-medium max-md:hidden"><Tile id={one.id} size="s" />{one.name}<X size={15} className="text-mute" aria-hidden /></button>}
+          {one && page?.scoped && <button type="button" onClick={() => setScope(null)} className="flex min-h-[34px] items-center gap-[7px] rounded-full bg-wash pr-2 pl-[5px] text-[15px] font-medium max-md:hidden"><Tile id={one.id} size="s" />{one.name}<span className="sr-only">, show all businesses</span><X size={15} className="text-mute" aria-hidden /></button>}
           <span className="flex-1 max-md:hidden" />
           {stale && <button type="button" className="btn btn-sm btn-ghost text-warn" onClick={() => refresh()}><CloudOff size={17} aria-hidden /><span className="max-xs:sr-only">Not up to date</span></button>}
           <button type="button" className="btn btn-ghost btn-icon md:hidden" aria-label="Search" onClick={() => openFinder(true)}><Search size={21} aria-hidden /></button><ThemeButton className="md:hidden" />
@@ -97,13 +97,13 @@ function Books({ children }: { children: ReactNode }) {
         </header>
         <main id="main" tabIndex={-1} className="min-h-[calc(100dvh-68px)] rounded-t-[22px] bg-sheet px-[18px] pt-5 pb-[calc(118px+env(safe-area-inset-bottom))] outline-none md:min-h-0 md:max-w-[1680px] md:rounded-none md:px-[30px] md:pt-2 md:pb-14">
           {path !== '/' && path !== '/invoice' && <h1 aria-hidden className="mb-4 md:hidden">{title}</h1>}
-          {children}
+          <div key={path + (scope ?? 'all')} className="animate-page">{children}</div>
         </main>
       </div>
       <nav aria-label="Main" className="noprint fixed inset-x-3 bottom-[calc(10px+env(safe-area-inset-bottom))] z-30 grid grid-cols-5 rounded-3xl bg-raise p-1.5 shadow-float md:hidden">
         {tab('/', 'Home', PAGES[0].icon, path === '/')}{tab('/records', 'Records', PAGES[1].icon, path === '/records')}
         <button type="button" aria-label="New entry" onClick={() => openFinder()} className="mx-1 grid place-items-center rounded-[18px] bg-accent text-accent-ink active:scale-[.97]"><Plus size={26} aria-hidden /></button>
-        {tab('/invoices', 'Invoices', PAGES[2].icon, path === '/invoices' || path === '/invoice')}{tab('/more', 'More', Ellipsis, !tabs.includes(path) && path !== '/invoice')}
+        {tab('/profit', 'Profit', PAGES[2].icon, path === '/profit')}{tab('/more', 'More', Ellipsis, !tabs.includes(path))}
       </nav>
     </div>
   );

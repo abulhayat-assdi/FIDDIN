@@ -2,12 +2,12 @@
 // Forms with several items: a sale, a stock purchase, and goods coming back.
 import { useEffect, useRef, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import { getSnap, newId, problem, save, toast, useSnap, useStore, warm } from '@/lib/store';
+import { getSnap, newId, problem, save, toast, useScope, useSnap, warm } from '@/lib/store';
 import { money, qty as showQty, times, toPaisa, toQty } from '@/lib/format';
 import type { Invoice, Payload } from '@/lib/types';
 import { uploadReceipt, type Receipt } from '@/lib/api';
 import { cx, Panel, Roll } from './ui';
-import { hide, leave, setDirty, useGo } from './panels';
+import { hide, leave, setDirty, stepAside, useGo } from './panels';
 import { collect, FieldBox, focusError, MoneyInput, SaveBar, starting, type Field, type Values } from './form';
 import { ReceiptBox } from './receipt';
 import { base, businessOptions, lined, switchFor, type Preset } from './entries';
@@ -18,7 +18,7 @@ const NEW = 'new';
 let keys = 0;
 
 export function ItemsForm({ kind, preset }: { kind: 'sale' | 'purchase'; preset: Preset }) {
-  const s = useSnap(), scope = useStore((x) => x.scope), go = useGo(), sale = kind === 'sale';
+  const s = useSnap(), scope = useScope(), go = useGo(), sale = kind === 'sale';
   const [fields] = useState<Record<string, Field>>(() => {
     const f = base(s, scope), list = businessOptions(s).filter((o) => !s.businesses.find((b) => b.id === o.business)?.head_office || s.products.some((p) => p.business_id === o.business));
     const options = list.length ? list : businessOptions(s), one = preset.business ?? scope ?? (options.length === 1 ? options[0].business : null);
@@ -60,12 +60,16 @@ export function ItemsForm({ kind, preset }: { kind: 'sale' | 'purchase'; preset:
     setErrors(bad); if (Object.keys(bad).length) return focusError(form.current, bad);
     const body: Payload = { ...p, paid, money: d.money, due_date: owes ? d.due_date : '', items: items.map((i) => ({ ...(i.product === NEW ? { name: i.text.trim(), unit: i.unit.trim(), sale_price: toPaisa(i.sells) } : { product_id: i.product || null, description: i.product ? '' : i.text }), qty: String(toQty(i.qty)), [sale ? 'price' : 'cost']: toPaisa(i.price) })) };
     setBusy(true);
+    const aside = sale ? null : stepAside(); // a sale goes on to its invoice
+    if (aside) toast(receipt ? 'Saving with the receipt' : 'Saving', false, true);
     try {
       if (receipt) body.receipt = sent.current ??= await uploadReceipt(receipt);
       const r = await save<{ invoice_id?: number }>(kind, body, request.current);
-      setDirty(false); toast(sale ? 'Sale saved' : 'Purchase saved, stock added');
+      toast(sale ? 'Sale saved' : 'Purchase saved, stock added');
+      if (aside) return aside.done();
+      setDirty(false);
       if (r.invoice_id) { warm('invoice', { id: r.invoice_id }); go(`/invoice?id=${r.invoice_id}`); } else hide();
-    } catch (e) { toast(problem(e), true); setBusy(false); }
+    } catch (e) { aside?.failed(); toast(problem(e), true); setBusy(false); }
   };
   const box = (f: Field) => <FieldBox f={f} d={d} set={set} error={errors[f.n]} />;
   return (

@@ -1,6 +1,6 @@
 'use client';
 import { Plus, Repeat } from 'lucide-react';
-import { useScope, useSnap } from '@/lib/store';
+import { useTradeScope, useSnap } from '@/lib/store';
 import { subscriptionMonths } from '@/lib/derive';
 import { longMonth, money, qty } from '@/lib/format';
 import { cx, Empty, Meter, Row, Tile, Toolbar, useColour } from '@/components/ui';
@@ -8,7 +8,7 @@ import { openEntry } from '@/components/entries';
 import { useGo } from '@/components/panels';
 
 export default function Subscriptions() {
-  const s = useSnap(), scope = useScope(), c = useColour(), go = useGo(), months = subscriptionMonths(s, scope), now = months[0], before = months[1], most = Math.max(1, ...months.map((m) => m.users));
+  const s = useSnap(), scope = useTradeScope(), c = useColour(), go = useGo(), months = subscriptionMonths(s, scope), now = months[0], before = months[1], most = Math.max(1, ...months.map((m) => m.users));
   const each = (amount: number, users: number) => money(Math.round(amount / users)), diff = now && before ? now.users - before.users : 0;
   const add = <button className="btn btn-primary max-md:w-full" onClick={() => openEntry('subscription')}><Plus size={18} aria-hidden />Add subscription income</button>;
   if (!now) return <Empty icon={Repeat} action={add}>For a business that people pay every month. Enter how many users paid and how much each, and the total is worked out for you.</Empty>;

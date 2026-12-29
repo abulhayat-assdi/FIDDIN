@@ -2,12 +2,12 @@
 // Monthly subscription income: how many users paid, and how much each.
 import { useEffect, useRef, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import { getSnap, newId, problem, save, toast, useStore } from '@/lib/store';
+import { getSnap, newId, problem, save, toast, useScope } from '@/lib/store';
 import { longMonth, money, qty as showQty, times, toPaisa, toQty } from '@/lib/format';
 import { uploadReceipt, type Receipt } from '@/lib/api';
 import type { Snapshot } from '@/lib/types';
 import { Panel, Roll } from './ui';
-import { hide, leave, setDirty } from './panels';
+import { leave, setDirty, stepAside } from './panels';
 import { collect, FieldBox, focusError, MoneyInput, SaveBar, starting, type Field, type Values } from './form';
 import { ReceiptBox } from './receipt';
 import { base, businessOptions, lined, switchFor, type Preset } from './entries';
@@ -22,7 +22,7 @@ function lastPlans(s: Snapshot, business: string): Plan[] {
   return plans.length ? plans : [blank()];
 }
 export function SubscriptionForm({ preset }: { preset: Preset }) {
-  const s = getSnap(), scope = useStore((x) => x.scope);
+  const s = getSnap(), scope = useScope();
   const [fields] = useState<Record<string, Field>>(() => {
     const f = base(s, scope), has = (o: { business?: number }) => !!s.businesses.find((b) => b.id === o.business)?.subscriptions, all = businessOptions(s).filter((o) => !s.businesses.find((b) => b.id === o.business)?.head_office), options = all.some(has) ? all.filter(has) : all;
     const one = [preset.business, scope, options.length === 1 ? options[0].business : null].find((x) => x && options.some((o) => o.business === x));
@@ -44,11 +44,12 @@ export function SubscriptionForm({ preset }: { preset: Preset }) {
     if (rows.some((r) => r.users === null)) bad.items = 'The number of users must be a whole number'; else if (!rows.length) bad.items = 'Enter how many users paid'; else if (rows.some((r) => !r.price)) bad.items = 'Enter how much each user pays';
     setErrors(bad); if (Object.keys(bad).length) return focusError(form.current, bad);
     setBusy(true);
+    const aside = stepAside(); toast(receipt ? 'Saving with the receipt' : 'Saving', false, true);
     try {
       if (receipt) p.receipt = sent.current ??= await uploadReceipt(receipt);
       await save('subscription', { ...p, items: used.map((x) => ({ plan: x.plan.trim(), users: String(whole(x.users)), price: toPaisa(x.price) })) }, request.current);
-      setDirty(false); toast('Subscription income: saved'); hide();
-    } catch (e) { toast(problem(e), true); setBusy(false); }
+      toast('Subscription income: saved'); aside.done();
+    } catch (e) { aside.failed(); toast(problem(e), true); setBusy(false); }
   };
   const box = (f: Field) => <FieldBox f={f} d={d} set={set} error={errors[f.n]} />, small = 'text-sm text-mute', inner = 'input mt-0.5 text-ink';
   return (

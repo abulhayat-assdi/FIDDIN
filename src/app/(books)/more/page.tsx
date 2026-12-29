@@ -1,14 +1,13 @@
 'use client';
 import Link from 'next/link';
 import { LogOut } from 'lucide-react';
-import { signOut, useSnap } from '@/lib/store';
-import { Mark, Next } from '@/components/ui';
+import { signOut, useScope, useSnap } from '@/lib/store';
 import { askFirst } from '@/components/panels';
 import { LookChoice } from '@/components/shell';
-import { PAGES } from '@/components/nav';
+import { pagesFor } from '@/components/nav';
 
 export default function More() {
-  const s = useSnap();
-  return <><ul>{PAGES.filter((p) => !['/', '/records', '/invoices'].includes(p.path)).map((p) => <li key={p.path} className="border-b border-line last:border-0"><Link href={p.path} className="-mx-2.5 flex min-h-[58px] items-center gap-3 rounded-xl px-2.5 font-medium hover:bg-fill"><Mark icon={p.icon} /><span className="flex-1">{p.name}</span><Next /></Link></li>)}</ul>
-    <div className="mt-5 grid gap-2.5"><LookChoice /><button className="btn" onClick={() => askFirst({ text: `Sign out ${s.user.email}? The saved copy on this device is removed.`, yes: 'Sign out', no: 'Stay', calm: true, run: signOut })}><LogOut size={18} aria-hidden />Sign out</button></div></>;
+  const s = useSnap(), scope = useScope();
+  const pages = pagesFor(s, scope).filter((p) => !['/', '/records', '/profit'].includes(p.path)), groups = [...new Set(pages.map((p) => p.group))];
+  return <>{groups.map((g) => <section key={g} className="mb-6"><h2 className="mb-2 text-[15px] font-medium tracking-normal text-mute">{g}</h2><div className="grid grid-cols-3 gap-2 xs:grid-cols-4 md:grid-cols-6">{pages.filter((p) => p.group === g).map((p) => <Link key={p.path} href={p.path} className="flex min-h-[92px] flex-col items-center justify-center gap-2 rounded-2xl bg-fill px-1.5 text-center text-[15px] leading-tight font-medium transition-transform duration-100 hover:bg-fill-2 active:scale-95"><p.icon size={22} strokeWidth={1.75} className="text-accent-text" aria-hidden />{p.name}</Link>)}</div></section>)}    <div className="mt-5 grid gap-2.5"><LookChoice /><button className="btn" onClick={() => askFirst({ text: `Sign out ${s.user.email}? The saved copy on this device is removed.`, yes: 'Sign out', no: 'Stay', calm: true, run: signOut })}><LogOut size={18} aria-hidden />Sign out</button></div></>;
 }

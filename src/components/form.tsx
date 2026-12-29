@@ -3,13 +3,13 @@
 // and leaves as exact paisa, and one request id per form makes a double tap harmless.
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CircleAlert, Plus } from 'lucide-react';
-import { newId, problem, save, toast, useSnap } from '@/lib/store';
+import { getScope, getSnap, newId, problem, save, toast, useSnap } from '@/lib/store';
 import { uploadReceipt, type Receipt } from '@/lib/api';
 import { group, shiftDay, style, toPaisa, toQty } from '@/lib/format';
 import type { Payload } from '@/lib/types';
 import { cx, Panel, Spin, useColour } from './ui';
 import { ReceiptBox } from './receipt';
-import { hide, leave, setDirty } from './panels';
+import { leave, setDirty, stepAside } from './panels';
 import { SWATCHES } from '@/lib/colour';
 
 export type Values = Record<string, string>;
@@ -17,7 +17,7 @@ export type Option = { v: string; t: string; note?: string; business?: number };
 type Rule = (d: Values) => boolean;
 export type Field = {
   n: string; label: string; type?: 'text' | 'amount' | 'money' | 'qty' | 'chips' | 'select' | 'day' | 'date' | 'month' | 'long' | 'party' | 'tel' | 'email' | 'file' | 'colour';
-  value?: string; options?: Option[] | ((d: Values) => Option[]); hint?: ReactNode | ((d: Values, set: (n: string, v: string) => void) => ReactNode); required?: boolean | Rule; need?: string; when?: Rule; extra?: boolean; half?: boolean; focus?: boolean;
+  value?: string; options?: Option[] | ((d: Values) => Option[]); hint?: ReactNode | ((d: Values, set: (n: string, v: string) => void) => ReactNode); required?: boolean | Rule; need?: string; when?: Rule; extra?: boolean; half?: boolean; focus?: boolean; /** Shows this many choices first. */ fold?: number;
 };
 
 const opts = (f: Field, d: Values) => (typeof f.options === 'function' ? f.options(d) : f.options) || [];
@@ -37,8 +37,8 @@ export function MoneyInput({ id, value, onChange, big, invalid, focus, label }: 
   return <span className={cx('flex items-baseline gap-1 border-b-2 focus-within:border-accent-text', invalid ? 'border-bad' : 'border-line')}><b aria-hidden className="text-4xl font-medium text-faint">{style.currency}</b><input {...props} placeholder="0" className="figure min-h-[62px] w-full min-w-0 bg-transparent text-5xl outline-none placeholder:text-fill-2" /></span>;
 }
 
-export function Chips({ name, options, value, onChange, label }: { name: string; options: Option[]; value: string; onChange: (v: string) => void; label: string }) {
-  const c = useColour();
+export function Chips({ name, options: all, value, onChange, label, fold = 99 }: { name: string; options: Option[]; value: string; onChange: (v: string) => void; label: string; fold?: number }) {
+  const c = useColour(), [open, setOpen] = useState(false), folded = !open && all.length > fold + 1 && all.findIndex((o) => o.v === value) < fold, options = folded ? all.slice(0, fold) : all;
   return (
     <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-2">
       {options.map((o) => (
@@ -49,6 +49,7 @@ export function Chips({ name, options, value, onChange, label }: { name: string;
           </span>
         </label>
       ))}
+      {folded && <button type="button" className="btn text-mute" onClick={() => setOpen(true)}>More</button>}
     </div>
   );
 }
@@ -84,7 +85,7 @@ export function FieldBox({ f, d, set, error, file, setFile }: { f: Field; d: Val
     case 'amount': box = <MoneyInput id={id} value={v} onChange={on} big invalid={!!error} focus={f.focus} />; break;
     case 'money': box = <MoneyInput id={id} value={v} onChange={on} invalid={!!error} />; break;
     case 'qty': box = <input {...base} inputMode="decimal" autoComplete="off" />; break;
-    case 'chips': box = <Chips name={id} label={f.label} options={opts(f, d)} value={v} onChange={on} />; break;
+    case 'chips': box = <Chips name={id} label={f.label} options={opts(f, d)} value={v} onChange={on} fold={f.fold} />; break;
     case 'select': box = <select {...base}>{opts(f, d).map((o) => <option key={o.v} value={o.v}>{o.t}{o.note ? `, ${o.note}` : ''}</option>)}</select>; break;
     case 'long': box = <textarea {...base} rows={2} />; break;
     case 'party': box = <PartyInput id={id} value={v} onChange={on} invalid={!!error} />; break;
@@ -135,6 +136,8 @@ export const SaveBar = ({ busy, children }: { busy: boolean; children: ReactNode
   <div className="sticky -bottom-5 z-[3] -mx-5 mt-2.5 -mb-5 border-t border-line bg-sheet px-5 pt-3.5 pb-[calc(14px+env(safe-area-inset-bottom))] md:-mx-6 md:px-6"><button type="submit" disabled={busy} className="btn btn-primary min-h-[50px] w-full text-[17px]">{busy && <Spin />}{children}</button></div>
 );
 
+/** " in Amar Ghor", for something saved in another business than the one on screen. */
+function elsewhere(id: unknown) { const s = getSnap(), here = getScope(), b = s.businesses.find((x) => String(x.id) === String(id)); return b && here !== null && b.id !== here ? ` in ${b.name}` : ''; }
 export type FormProps = {
   title: string; fields: Field[]; action?: string; label?: string; done?: string; note?: ReactNode; back?: () => void; extraLabel?: string;
   change?: (n: string, v: string, d: Values) => Values | void; shape?: (p: Payload, d: Values) => Payload; submit?: (p: Payload, request: string) => Promise<unknown>; after?: (result: never) => void;
@@ -152,14 +155,15 @@ export function FormPanel(props: FormProps) {
     setErrors(bad);
     if (Object.keys(bad).length) { if (fields.some((f) => f.extra && bad[f.n])) setMore(true); return focusError(form.current, bad); }
     setBusy(true);
+    // Most forms close at once and save behind. One that leads somewhere waits for the answer.
+    const aside = props.after ? null : stepAside();
+    if (aside) toast(file ? 'Saving with the receipt' : 'Saving', false, true);
     try {
       if (file) p.receipt = sent.current ??= await uploadReceipt(file);
       const body = props.shape ? props.shape(p, d) : p;
       const r = props.submit ? await props.submit(body, request.current) : await save(action, body, request.current);
-      setDirty(false);
-      if (done) toast(done);
-      if (props.after) props.after(r as never); else hide();
-    } catch (e) { toast(problem(e), true); setBusy(false); }
+      if (aside) { toast((done || 'Saved') + elsewhere(body.business_id)); aside.done(); } else { setDirty(false); if (done) toast(done); props.after!(r as never); }
+    } catch (e) { aside?.failed(); toast(problem(e), true); setBusy(false); }
   };
   const grid = (list: Field[]) => <div className="grid grid-cols-1 gap-x-3.5 xs:grid-cols-2">{list.map((f) => <FieldBox key={f.n} f={f} d={d} set={set} error={errors[f.n]} file={file} setFile={(x) => { sent.current = null; setFile(x); setDirty(true); }} />)}</div>;
   const extras = shown.filter((f) => f.extra);

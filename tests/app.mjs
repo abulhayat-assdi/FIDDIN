@@ -9,9 +9,10 @@ import { demo } from './demo.mjs';
 const browser = await launch(), tests = [], test = (name, run) => tests.push({ name, run }), opened = [];
 const DESK = { viewport: { width: 1366, height: 768 } }, PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
 let port = Number(process.env.TEST_PORT || 4100);
-async function open(name, view = DESK, { empty = false, sw = 'block', login = true } = {}) {
+async function open(name, view = DESK, { empty = false, sw = 'block', login = true, all = false } = {}) {
   const n = port; port += 2; await demo(name, empty);
   const a = await api(name, n), w = await site(n + 1, n), c = await browser.newContext({ ...view, serviceWorkers: sw, acceptDownloads: true }), p = opened[opened.push(await c.newPage()) - 1], errors = [], base = `http://localhost:${n + 1}`;
+  if (all) await p.addInitScript(() => sessionStorage.getItem('scope') ?? sessionStorage.setItem('scope', 'all'));
   p.setDefaultTimeout(8000); p.on('pageerror', (e) => errors.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_/.test(m.text())) errors.push(m.text()); });
   const enter = async (email = 'hayat@example.com', password = 'sample-only-1', page = p) => { await page.fill('[type=email]', email); await page.fill('input[autocomplete=current-password]', password); await page.click('button:text-is("Sign in")'); };
   await p.goto(base); if (login) { await enter(); await p.waitForSelector(empty === 'raw' ? 'form' : '#main'); }
@@ -36,7 +37,7 @@ const cash = (s, b, acc) => s.balances.filter((x) => x[0] === b && x[1] === acc)
 
   test('expense on a phone: checks, receipt, exact amount, void', async () => {
     const t = await open('a_expense', PHONE), { p } = t, before = await t.snap();
-    await t.btn('Expense', p.locator('main')).click(); await t.dlg.waitFor(); await t.btn('Save', t.dlg).click(); await p.waitForSelector('text=Enter an amount'); await p.waitForSelector('text=Choose the business');
+    await t.btn('Expense', p.locator('main')).click(); await t.dlg.waitFor(); await t.btn('Save', t.dlg).click(); await p.waitForSelector('text=Enter an amount'); await p.waitForSelector('text=Choose what it was for'); assert.ok(await t.dlg.getByRole('radio', { name: 'FIDDIN head office' }).isChecked());
     await t.amount('1234567.5'); assert.equal(await t.dlg.getByLabel('Amount', { exact: true }).inputValue(), '12,34,567.5');
     await t.amount('1250.55'); await t.pick('Marketing'); await t.pick('Facebook'); await t.pick('Amar Ghor'); await t.pick('bKash');
     await p.click('text=Add a note'); await p.getByLabel('Note').fill('Boost আমার ঘর');
@@ -66,18 +67,18 @@ const cash = (s, b, acc) => s.balances.filter((x) => x[0] === b && x[1] === acc)
   });
 
   test('every other form saves', async () => {
-    const t = await open('a_forms'), { p } = t, F = t.dlg, go = async (name) => { await p.keyboard.press('n'); await F.getByRole('combobox').fill(name); await p.keyboard.press('Enter'); await F.getByRole('heading', { name }).waitFor(); }, ok = async (msg) => { await F.locator('button[type=submit]').click(); await t.toast(msg); await F.waitFor({ state: 'detached' }); };
+    const t = await open('a_forms', DESK, { all: true }), { p } = t, F = t.dlg, go = async (name) => { await p.keyboard.press('n'); await F.getByRole('combobox').fill(name); await p.keyboard.press('Enter'); await F.getByRole('heading', { name }).waitFor(); }, ok = async (msg) => { await F.locator('button[type=submit]').click(); await t.toast(msg); await F.waitFor({ state: 'detached' }); };
     await go('Income'); await t.amount('500'); await t.pick('Service income'); await t.pick('Sourcing Hub'); await ok('Income: saved');
     await go('Owner added money'); await t.amount('1000'); await t.pick('SUMON'); await t.pick('Amar Ghor'); await ok('Owner added');
     await go('Owner took money'); await t.amount('99999999'); await t.pick('HAYAT'); await t.pick('Amar Ghor'); await p.waitForSelector('text=holds only'); await t.amount('100'); await ok('Owner took');
     await go('Move between accounts'); await t.amount('300'); await t.pick('Amar Ghor'); await F.getByLabel(/Charge/).fill('5.55'); await ok('Move between accounts');
-    await go('Move between businesses'); await t.amount('200'); await F.locator('[data-field=business_id] label').nth(1).click(); await F.locator('[data-field=to_business_id] label').nth(2).click(); await ok('Move between businesses');
+    await go('Send money to a business'); await t.amount('200'); await F.locator('[data-field=to_business_id] label').nth(1).click(); await ok('Send money to a business');
     await go('Pay salary'); await F.locator('[data-field=employee_id] label', { hasText: 'Imran' }).click(); assert.equal(await F.getByLabel('Salary', { exact: true }).inputValue(), '14,000'); await F.getByLabel('Cut from advance').fill('1000'); await ok('Pay salary');
     await go('Buy equipment'); await F.getByLabel('Cost').fill('7000'); await F.getByLabel('What it is').fill('Printer'); await t.pick('Amar Ghor'); await t.pick('Pay later'); await F.locator('button[type=submit]').click(); await p.waitForSelector('text=Enter who you will pay'); await F.getByRole('combobox', { name: 'Seller' }).fill('Tech Land'); await ok('Buy equipment');
     await go('Pay a supplier'); await F.locator('[data-field=pick] label', { hasText: 'Tech Land' }).click(); await p.click('text=All of it'); await ok('Pay a supplier');
-    await go('Loan or investment received'); await t.amount('5000'); await t.pick('For a share of profit'); await F.getByRole('combobox', { name: 'From whom' }).fill('Uncle'); await t.pick('Amar Ghor'); await ok('Loan or investment');
-    await go('Repay a loan'); await F.getByLabel('Loan amount').fill('100'); await F.getByLabel('Interest').fill('10'); await ok('Repay a loan');
-    await go('Money back from an investment'); await F.getByLabel('Profit received').fill('70'); await ok('Money back'); await go('Pay profit to an investor'); await t.amount('5'); await t.pick('Amar Ghor'); await ok('Pay profit');
+    await go('Loan received'); await t.amount('5000'); await F.getByRole('combobox', { name: 'From whom' }).fill('Uncle'); await F.getByLabel('Extra to pay each month').fill('2'); await t.pick('Amar Ghor'); await ok('Loan received');
+    await go('Repay a loan'); await F.getByLabel('Loan paid back').fill('100'); await F.getByLabel('Extra charge').fill('10'); await ok('Repay a loan');
+    await go('Money back from an investment'); await F.getByLabel('Profit received').fill('70'); await ok('Money back');
     await go('Opening balance'); await t.pick('A customer owes us'); await t.amount('900'); await F.getByRole('combobox', { name: 'Name' }).fill('Old Friend'); await t.pick('Single Products'); await ok('Opening balance');
     await go('Buy products'); await t.pick('Single Products'); await F.getByLabel('How many').fill('2'); await F.getByLabel('Cost each').fill('333.33'); await F.getByLabel(/Transport/).fill('0.01'); await ok('Purchase saved');
     const s = await t.snap(); assert.equal(s.recent[0].amount, 66667);
@@ -86,7 +87,7 @@ const cash = (s, b, acc) => s.balances.filter((x) => x[0] === b && x[1] === acc)
     await p.click('main >> text=Mug'); await t.btn('Sell', F).click(); await F.getByRole('heading', { name: 'New sale' }).waitFor(); await t.btn('Back', F).click(); await t.btn('Edit', F).click(); await F.getByLabel('Unit').fill('box'); await F.locator('button[type=submit]').click(); await p.waitForSelector('text=box in stock'); await p.keyboard.press('Escape');
     await at('/businesses', 'Add business'); await F.getByLabel('Business name').fill('Tea Room'); await F.getByLabel('Short code').fill('AG'); await F.locator('button[type=submit]').click(); await t.toast('Short code AG is already used'); await F.getByLabel('Short code').fill('TR'); await ok('Business added'); await p.waitForSelector('main >> text=Tea Room');
     await at('/staff', 'Add staff member'); await F.getByLabel('Name').fill('Rafi'); await t.pick('Amar Ghor'); await ok('Staff member saved'); await p.click('aside >> a[href="/equipment"]'); await p.click('main >> text=Printer'); await p.click('text=Sold or thrown away'); await ok('Saved'); await p.waitForSelector('main >> text=Gone');
-    await at('/owners', 'Change owners'); await F.getByLabel('Share of HAYAT in percent').fill('60'); await F.locator('button[type=submit]').click(); await t.toast('Shares must add up'); await F.getByLabel('Share of SUMON in percent').fill('40'); await ok('Owners saved'); await p.waitForSelector('main >> text=60% share');
+    await at('/owners', 'Change the owners of FIDDIN head office'); await F.getByLabel('Share of HAYAT in percent').fill('60'); await F.locator('button[type=submit]').click(); await p.waitForSelector('text=They must add up to 100'); await F.getByLabel('Share of SUMON in percent').fill('40'); await ok('Owners saved'); await p.waitForSelector('main >> text=HAYAT 60%');
     await at('/contacts', 'Add'); await F.getByLabel('Name').fill('আমিন স্টোর'); await F.getByLabel('Phone').fill('01712-345678'); await ok('Contact saved'); await p.click('main >> text=Old Friend'); await p.waitForSelector('text=Owes you'); await p.keyboard.press('Escape');
     await p.goto(t.base + '/settings?tab=accounts'); await p.locator('main').getByRole('button', { name: 'Add' }).click(); await F.getByLabel('Name').fill('Tea and snacks'); await ok('Added'); await p.waitForSelector('main >> text=Tea and snacks');
     await p.click('text=Books and backup'); await p.click('text=Check now'); await p.waitForSelector('text=Everything adds up.'); const [d] = await Promise.all([p.waitForEvent('download'), p.click('text=Download backup')]); const file = JSON.parse(readFileSync(await d.path(), 'utf8')); assert.ok(file.tables.lines.length > 200); await t.toast('Backup downloaded');
@@ -105,7 +106,7 @@ const cash = (s, b, acc) => s.balances.filter((x) => x[0] === b && x[1] === acc)
   });
 
   test('subscription income: users and price, last month is remembered', async () => {
-    const t = await open('a_subs', PHONE), { p } = t, F = t.dlg, before = await t.snap();
+    const t = await open('a_subs', PHONE, { all: true }), { p } = t, F = t.dlg, before = await t.snap();
     await t.btn('Subscription', p.locator('main')).click(); await F.getByRole('heading', { name: 'Subscription income' }).waitFor(); await p.waitForSelector('text=already has 51 users');
     await F.getByLabel('For which month').fill(before.months.length ? before.today.slice(0, 7) : ''); assert.equal(await F.getByLabel('Each user pays').first().inputValue(), '300');
     await F.locator('button[type=submit]').click(); await p.waitForSelector('text=Enter how many users paid'); await F.getByLabel('How many users').first().fill('5'); await t.pick('bKash'); await p.waitForSelector('text=5 users at ৳300'); await p.screenshot({ path: '/tmp/shots/subs-form-phone.png' });
@@ -113,6 +114,36 @@ const cash = (s, b, acc) => s.balances.filter((x) => x[0] === b && x[1] === acc)
     const s = await t.snap(); assert.equal(cash(s, 2, 1020) - cash(before, 2, 1020), 150000); assert.equal(s.subscriptions.filter((x) => x.month === s.today.slice(0, 7)).reduce((a, x) => a + x.users, 0), 56);
     await p.click('[aria-label=Main] >> text=More'); await p.click('main >> text=Subscriptions'); await p.waitForSelector('main >> text=56'); await p.screenshot({ path: '/tmp/shots/subs-phone.png', fullPage: true });
     await p.click('main >> text=Every month'); await p.locator('main li button').first().click(); await p.waitForURL(/account=4050/); await p.locator('main ul > li button').first().click(); await p.waitForSelector('text=5 users at ৳300'); await t.close();
+  });
+
+  test('head office: comes first, sends money, and a business opens on its own', async () => {
+    const t = await open('a_head', PHONE), { p } = t, F = t.dlg, before = await t.snap(), sw = p.locator('header [aria-haspopup=menu]');
+    assert.match(await sw.innerText(), /FIDDIN head office/); await p.waitForSelector('main >> text=Your businesses'); await sw.click(); assert.deepEqual((await p.getByRole('menuitemradio').allInnerTexts()).map((x) => x.split('\n').find((l) => /[a-z]{3}/.test(l))), ['All businesses', 'FIDDIN head office', 'Amar Ghor', 'Sourcing Hub', 'Single Products']); await p.keyboard.press('Escape');
+    await p.getByRole('button', { name: 'Send money to Single Products' }).click(); await F.getByRole('heading', { name: 'Send money to a business' }).waitFor(); assert.ok(await F.locator('[data-field=to_business_id]').getByRole('radio', { name: 'Single Products' }).isChecked());
+    await t.amount('2500'); await t.btn('Save', F).click(); await t.toast('Send money to a business: saved'); const s = await t.snap(); assert.equal(cash(s, 1, 1000), cash(before, 1, 1000) - 250000); assert.equal(cash(s, 4, 1000), cash(before, 4, 1000) + 250000);
+    await sw.click(); await p.click('[role=menuitemradio]:has-text("Single Products")'); await p.waitForSelector('main >> text=Get money'); assert.equal(await p.locator('main >> text=Your businesses').count(), 0);
+    await t.btn('Expense', p.locator('main')).click(); assert.equal(await F.locator('[data-field=business_id] label').count(), 1); await p.keyboard.press('Escape'); await F.waitFor({ state: 'detached' });
+    await p.click('[aria-label=Main] >> text=More'); await p.click('main >> text=Settings'); await p.waitForSelector('main >> text=Owners, shares and their salary'); assert.equal(await p.locator('main >> text=Subscriptions').count(), 0);
+    await p.reload(); await p.waitForSelector('#main'); assert.match(await sw.innerText(), /Single Products/); await t.close();
+  });
+
+  test('a month is shared: percentages, salaries, head office part, and a loan plan', async () => {
+    const t = await open('a_share', PHONE), { p } = t, F = t.dlg, go = async (x) => { await p.goto(t.base + '/' + x); await p.waitForSelector('#main'); }, pick = async (n) => { await p.locator('header [aria-haspopup=menu]').click(); await p.click(`[role=menuitemradio]:has-text("${n}")`); };
+    await pick('Single Products'); await go('owners'); await p.click('text=Change owners or shares'); await p.click('text=Add owner or investor'); await F.getByLabel('Owner name').fill('Nabil'); await F.getByLabel('Share of Nabil in percent').fill('130'); await p.waitForSelector('text=?%'); await F.getByLabel('Share of Nabil in percent').fill('25'); await F.getByLabel('Salary of Nabil in percent').fill('10'); await p.waitForSelector('[role=dialog] >> text=75%'); await t.btn('Save owners', F).click(); await t.toast('Owners saved'); await p.waitForSelector('main >> text=25% share');
+    await go('profit'); await p.getByRole('button', { name: 'Month before' }).click(); await p.locator('main').getByRole('button', { name: /^Share / }).click(); await F.getByLabel('Amount for Nabil').first().waitFor(); const before = await t.snap(), month = await F.getByRole('heading').innerText();
+    const read = async (l) => Number((await l.inputValue()).replace(/,/g, '')) * 100, salary = Math.round(await read(F.getByLabel('Amount for Nabil').first())), profit = Math.round(await read(F.getByLabel('Amount for Nabil').last())), head = Math.round(await read(F.getByLabel('Amount for FIDDIN head office')));
+    const m = before.today.slice(0, 5) + String(Number(before.today.slice(5, 7)) - 1).padStart(2, '0'), net = before.profits.find((x) => x[0] === m && x[1] === 4)[2]; assert.equal(salary, Math.round(net / 10)); assert.equal(salary + profit + head, net); assert.ok(Math.abs(profit - (net - salary) / 4) <= 1); assert.match(month, /^Share /);
+    await p.screenshot({ path: '/tmp/shots/share-phone.png' }); await F.locator('button[type=submit]').click(); await t.toast('Profit shared'); await p.waitForSelector('main >> text=All of it is paid out.'); const s = await t.snap(), all = (x, b) => x.balances.filter((y) => y[0] === b && y[1] < 1100).reduce((a, y) => a + y[2], 0);
+    assert.equal(all(s, 4), all(before, 4) - net); assert.equal(all(s, 1), all(before, 1) + head); await go('salary'); await p.waitForSelector('main >> text=Nabil');
+    await pick('Amar Ghor'); await p.getByRole('button', { name: 'Pay Tania' }).click(); assert.equal(await F.getByLabel('Salary', { exact: true }).inputValue(), '12,000'); await F.locator('button[type=submit]').click(); await t.toast('Pay salary: saved'); await p.waitForFunction(() => !document.querySelector('[aria-label="Pay Tania"]'));
+    await pick('Sourcing Hub'); await go('loans'); await p.waitForSelector('main >> text=৳6,500 to pay for'); await p.getByRole('button', { name: 'Repay City Bank' }).click(); assert.deepEqual([await F.getByLabel('Loan paid back').inputValue(), await F.getByLabel('Extra charge').inputValue()], ['5,000', '1,500']); await F.locator('button[type=submit]').click(); await t.toast('Repay a loan: saved'); await p.waitForSelector('main >> text=৳6,500 paid for');
+    await p.locator('main').getByRole('button', { name: /Loan from City Bank/ }).click(); await F.getByLabel('Extra to pay each month').fill('2'); await F.locator('button[type=submit]').click(); await t.toast('Saved'); await p.waitForSelector('main >> text=2% extra'); await t.close();
+  });
+
+  test('expenses and purchases of a month; a failed save brings the form back', async () => {
+    const t = await open('a_month', PHONE), { p } = t, F = t.dlg; await p.click('[aria-label=Main] >> text=More'); await p.click('main >> text=Expenses'); await p.waitForSelector('main >> text=Every cost of'); await p.waitForSelector('main >> text=What the businesses spent'); await p.locator('main').getByRole('button', { name: /Rent ৳9,000/ }).click(); assert.equal(await p.locator('main ul').first().locator('li').count(), 1);
+    t.a.opts.fail = (path) => path.includes('book_write'); await p.click('main >> text=Add expense'); await t.amount('410'); await t.pick('Rent'); await t.btn('Save', F).click(); await p.waitForSelector('[aria-live=polite] >> text=No connection'); await F.waitFor(); assert.equal(await F.getByLabel('Amount', { exact: true }).inputValue(), '410');
+    t.a.opts.fail = null; await t.btn('Save', F).click(); await t.toast('Expense: saved'); await p.waitForSelector('main >> text=৳9,410'); await p.goBack().catch(() => {}); await p.goto(t.base + '/purchases'); await p.waitForSelector('main >> text=Nothing bought in'); for (let i = 0; i < 6; i++) await p.getByRole('button', { name: 'Month before' }).click(); await p.waitForSelector('main >> text=120 pcs at ৳455'); await t.close();
   });
 
   test('light and dark: one tap on a phone, kept, and like the phone', async () => {
@@ -129,7 +160,7 @@ const cash = (s, b, acc) => s.balances.filter((x) => x[0] === b && x[1] === acc)
   });
 
   test('a lost answer or a double tap never saves twice; typing is never lost', async () => {
-    const t = await open('a_retry', PHONE), { p } = t, n = async () => (await t.a.db.q('select count(*) as n from books.txns'))[0].n, start = await n();
+    const t = await open('a_retry', PHONE, { all: true }), { p } = t, n = async () => (await t.a.db.q('select count(*) as n from books.txns'))[0].n, start = await n();
     const fill = async () => { await t.btn('Income', p.locator('main')).click(); await t.amount('77'); await t.pick('Other income'); await t.pick('Amar Ghor'); };
     let lost = 0; t.a.opts.lose = (name) => name === 'entry' && lost++ < 1; await fill(); await t.btn('Save', t.dlg).click(); await t.toast('Income: saved'); assert.equal(await n(), start + 1); assert.ok(lost >= 2);
     await fill(); await t.btn('Save', t.dlg).dblclick(); await t.toast('Income: saved'); await t.dlg.waitFor({ state: 'detached' }); assert.equal(await n(), start + 2);
@@ -166,7 +197,7 @@ const cash = (s, b, acc) => s.balances.filter((x) => x[0] === b && x[1] === acc)
 
   test('first run of a new copy', async () => {
     const t = await open('a_first', PHONE, { empty: true, login: false }), { p } = t;
-    await t.a.db.q(`alter table books.settings disable trigger all`); await t.a.db.q(`update books.settings set company_name = ''`); await t.a.db.q('delete from books.businesses'); await t.a.db.q('delete from books.owners');
+    await t.a.db.q(`alter table books.settings disable trigger all`); await t.a.db.q(`update books.settings set company_name = ''`); await t.a.db.q('delete from books.share_sets'); await t.a.db.q('delete from books.businesses'); await t.a.db.q('delete from books.owners');
     await t.enter(); await p.getByLabel('Company name').fill('Acme'); await p.click('text=Continue'); await p.getByLabel('Owner name').fill('Asha'); await p.click('text=Continue'); await p.getByLabel('Business name').fill('Shop'); await p.getByLabel('Short code').fill('sp'); await p.click('text=Open my books');
     await p.waitForSelector('text=Set up your books'); await p.click('text=Add balance'); await t.amount('5000'); await t.pick('Shop'); await t.btn('Save', t.dlg).click(); await p.waitForSelector('text=3 of 4 steps left'); await t.close();
   });
@@ -179,7 +210,7 @@ const cash = (s, b, acc) => s.balances.filter((x) => x[0] === b && x[1] === acc)
       // The page's own security rule forbids eval, which the checker needs, so it is lifted for this test only.
       await p.route('**/*', async (r) => { if (r.request().resourceType() !== 'document') return r.fallback(); const x = await r.fetch(); r.fulfill({ response: x, body: (await x.text()).replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, '') }); });
       const id = (await t.a.db.q('select max(id) as id from books.invoices'))[0].id;
-      for (const x of ['', 'records', 'invoices', `invoice?id=${id}`, 'dues', 'products', 'subscriptions', 'businesses', 'staff', 'equipment', 'owners', 'loans', 'reports', 'contacts', 'settings', 'settings?tab=books', 'settings?tab=activity', 'more']) { await p.goto(`${t.base}/${x}`); await p.waitForSelector('#main'); await p.waitForFunction(() => !document.querySelector('[aria-label=Loading]')); await look(x || 'home'); }
+      for (const x of ['', 'records', 'invoices', `invoice?id=${id}`, 'dues', 'products', 'purchases', 'profit', 'salary', 'expenses', 'subscriptions', 'businesses', 'staff', 'equipment', 'owners', 'loans', 'reports', 'contacts', 'settings', 'settings?tab=books', 'settings?tab=activity', 'more']) { await p.goto(`${t.base}/${x}`); await p.waitForSelector('#main'); await p.waitForFunction(() => !document.querySelector('[aria-label=Loading]')); await look(x || 'home'); }
       for (const x of ['Expense', 'New sale', 'Buy products', 'Subscription income', 'Pay a supplier']) { await p.goto(t.base); await p.waitForSelector('#main'); await p.keyboard.press('n'); if (x === 'Expense') await look('new entry'); await t.dlg.getByRole('combobox').fill(x); await p.keyboard.press('Enter'); await t.dlg.getByRole('heading', { name: x }).waitFor(); if (x === 'New sale' || x === 'Buy products') await t.pick('Amar Ghor'); await look('form ' + x); }
       assert.deepEqual(bad, []); await t.close();
     });

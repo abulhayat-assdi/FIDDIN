@@ -185,7 +185,7 @@ test('names, owners, accounts', async () => {
   const id = (await w('business_save', { name: 'Tea Room', code: 't-r' })).id; assert.equal(snap.businesses.find((b) => b.id === id).code, 'TR');
   await w('business_save', { id, name: 'Tea Room', code: 'TR', active: false }); await no(e('income', { business_id: id, category: 4100, amount: 5 }), /closed/);
   await no(w('owners_save', { owners: [{ id: 1, name: 'HAYAT', share: '60' }, { id: 2, name: 'SUMON', share: '50' }] }), /add up/);
-  await no(w('owners_save', { owners: [{ id: 1, name: 'HAYAT', share: '100' }] }), /money records/);
+  await w('owners_save', { owners: [{ id: 1, name: 'HAYAT', share: '100' }] }); assert.deepEqual(snap.owners.map((o) => o.share), [100, 0]); // SUMON has money in the books, so the name stays
   await w('owners_save', { owners: [{ id: 1, name: 'SUMON', share: '50' }, { id: 2, name: 'HAYAT', share: '50' }] }); assert.equal(snap.owners[0].name, 'SUMON');
   await w('owners_save', { owners: [{ id: 1, name: 'HAYAT', share: '33.333' }, { id: 2, name: 'SUMON', share: '33.333' }, { name: 'Third', share: '33.334' }] });
   await w('owners_save', { owners: [{ id: 1, name: 'HAYAT', share: '50' }, { id: 2, name: 'SUMON', share: '50' }] }); assert.equal(snap.owners.length, 2);

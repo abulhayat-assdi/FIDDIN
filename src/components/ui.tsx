@@ -1,6 +1,6 @@
 'use client';
 // Small building blocks shared by every screen.
-import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ArrowDown, Check, ChevronRight, X, type LucideIcon } from 'lucide-react';
 import { useStore } from '@/lib/store';
 import { businessColour, paint, readable } from '@/lib/colour';
@@ -94,11 +94,21 @@ export function Roll({ v: exact, whole, className, style }: { v: number; whole?:
   return <span ref={ref} className={cx('figure', className)} style={style}>{money(v)}</span>;
 }
 
+/** Where a panel is: on screen, sliding away, or out of sight while its entry is saved. */
+export type Where = 'open' | 'leaving' | 'aside';
+export const Place = createContext<Where>('open');
+/** Out of sight, but only after it slid away: until then it still takes the taps, so a second tap cannot land on what was behind it. */
+function useAway(where: Where) {
+  const [gone, setGone] = useState(false);
+  useEffect(() => { const id = setTimeout(() => setGone(where === 'aside'), where === 'aside' ? 320 : 0); return () => clearTimeout(id); }, [where]);
+  return gone && where === 'aside';
+}
 /** Keeps Tab inside an open panel and gives focus back when it closes. */
-function useTrap(close: () => void) {
+function useTrap(close: () => void, on = true) {
   const ref = useRef<HTMLDivElement>(null), done = useRef(close);
   useEffect(() => { done.current = close; });
   useEffect(() => {
+    if (!on) return;
     const box = ref.current!, last = document.activeElement as HTMLElement | null;
     const wanted = box.querySelector<HTMLElement>('[data-focus]');
     (wanted || box).focus({ preventScroll: true });
@@ -113,17 +123,17 @@ function useTrap(close: () => void) {
     box.addEventListener('keydown', key);
     document.documentElement.style.overflow = 'hidden';
     return () => { box.removeEventListener('keydown', key); document.documentElement.style.overflow = ''; if (last?.isConnected) last.focus({ preventScroll: true }); };
-  }, []);
+  }, [on]);
   return ref;
 }
 export function Panel({ title, close, back, children, wide }: { title: string; close: () => void; back?: () => void; children: ReactNode; wide?: boolean }) {
-  const ref = useTrap(back || close), id = useId();
+  const where = useContext(Place), on = where === 'open', ref = useTrap(back || close, on), id = useId(), away = useAway(where);
   const drag = useRef({ y: 0, on: false });
   return (
-    <div className="noprint fixed inset-0 z-50">
-      <div className="absolute inset-0 animate-fade bg-[rgb(9_16_14/.42)]" onClick={close} />
-      <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1}
-        className={cx('absolute flex flex-col overflow-hidden bg-sheet shadow-float outline-none max-md:inset-x-0 max-md:bottom-0 max-md:max-h-[93dvh] max-md:animate-up max-md:rounded-t-[26px] md:inset-y-2.5 md:right-2.5 md:animate-panel md:rounded-[22px]', wide ? 'md:w-[600px]' : 'md:w-[500px]')}>
+    <div className="noprint fixed inset-0 z-50" hidden={away}>
+      <div className={cx('absolute inset-0 bg-[rgb(9_16_14/.42)]', on ? 'animate-fade' : 'animate-fade-out')} onClick={on ? close : undefined} />
+      <div ref={ref} inert={!on} role={on ? 'dialog' : undefined} aria-modal={on || undefined} aria-labelledby={on ? id : undefined} tabIndex={-1}
+        className={cx('absolute flex flex-col overflow-hidden bg-sheet shadow-float outline-none max-md:inset-x-0 max-md:bottom-0 max-md:max-h-[93dvh] max-md:rounded-t-[26px] md:inset-y-2.5 md:right-2.5 md:rounded-[22px]', on ? 'max-md:animate-up md:animate-panel' : 'max-md:animate-down md:animate-panel-out', wide ? 'md:w-[600px]' : 'md:w-[500px]')}>
         <header className="relative flex touch-none items-center gap-1.5 pt-5 pr-2.5 pb-1 pl-5 md:pt-3.5 md:pl-6"
           onPointerDown={(e) => { if (e.pointerType === 'touch') drag.current = { y: e.clientY, on: true }; }}
           onPointerMove={(e) => { if (drag.current.on) ref.current!.style.translate = `0 ${Math.max(0, e.clientY - drag.current.y)}px`; }}
@@ -140,11 +150,11 @@ export function Panel({ title, close, back, children, wide }: { title: string; c
   );
 }
 export function Command({ label, close, children }: { label: string; close: () => void; children: ReactNode }) {
-  const ref = useTrap(close);
+  const on = useContext(Place) === 'open', ref = useTrap(close, on);
   return (
     <div className="noprint fixed inset-0 z-50">
-      <div className="absolute inset-0 animate-fade bg-[rgb(9_16_14/.42)]" onClick={close} />
-      <div ref={ref} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} className="absolute flex flex-col overflow-hidden bg-sheet shadow-float outline-none max-md:inset-x-0 max-md:bottom-0 max-md:h-[90dvh] max-md:animate-up max-md:rounded-t-[26px] md:top-[9vh] md:left-1/2 md:max-h-[78vh] md:w-[660px] md:-translate-x-1/2 md:animate-fade md:rounded-[22px]">{children}</div>
+      <div className={cx('absolute inset-0 bg-[rgb(9_16_14/.42)]', on ? 'animate-fade' : 'animate-fade-out')} onClick={on ? close : undefined} />
+      <div ref={ref} inert={!on} role={on ? 'dialog' : undefined} aria-modal={on || undefined} aria-label={on ? label : undefined} tabIndex={-1} className={cx('absolute flex flex-col overflow-hidden bg-sheet shadow-float outline-none max-md:inset-x-0 max-md:bottom-0 max-md:h-[90dvh] max-md:rounded-t-[26px] md:top-[9vh] md:left-1/2 md:max-h-[78vh] md:w-[660px] md:-translate-x-1/2 md:rounded-[22px]', on ? 'max-md:animate-up md:animate-fade' : 'max-md:animate-down md:animate-fade-out')}>{children}</div>
     </div>
   );
 }
@@ -168,7 +178,7 @@ export function Toast() {
   const t = useStore((s) => s.toast);
   return (
     <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-[calc(94px+env(safe-area-inset-bottom))] z-[90] flex justify-center px-3 md:bottom-6">
-      {t && <div key={t.id} role={t.bad ? 'alert' : undefined} className={cx('flex max-w-[460px] animate-drop items-center gap-2.5 rounded-[14px] py-3 pr-[18px] pl-3.5 font-medium shadow-float', t.bad ? 'bg-[#8c2614] text-white' : 'bg-ink text-sheet')}>{t.bad ? <X size={18} aria-hidden className="flex-none" /> : <Check size={18} aria-hidden className="flex-none" />}{t.text}</div>}
+      {t && <div key={t.id} role={t.bad ? 'alert' : undefined} className={cx('flex max-w-[460px] animate-drop items-center gap-2.5 rounded-[14px] py-3 pr-[18px] pl-3.5 font-medium shadow-float', t.bad ? 'bg-[#8c2614] text-white' : 'bg-ink text-sheet')}>{t.busy ? <Spin /> : t.bad ? <X size={18} aria-hidden className="flex-none" /> : <Check size={18} aria-hidden className="flex-none" />}{t.text}</div>}
     </div>
   );
 }

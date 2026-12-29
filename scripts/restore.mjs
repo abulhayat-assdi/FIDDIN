@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 
 const file = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 if (file.format !== 'business-books-1') throw new Error('This is not a backup from the app');
-const SERIAL = ['owners', 'businesses', 'parties', 'products', 'employees', 'txns', 'assets', 'lines', 'stock_moves', 'invoices', 'agreements', 'audit'];
+const SERIAL = ['owners', 'businesses', 'share_sets', 'shares', 'parties', 'products', 'employees', 'txns', 'assets', 'lines', 'stock_moves', 'invoices', 'agreements', 'audit'];
 // These hold starting rows already, so the backup's rows replace them.
 const REPLACE = { settings: 'id', accounts: 'id', audit: 'id' };
 const out = ['begin;', "do $$ begin if exists (select 1 from books.txns) then raise exception 'This database already has entries. Restore only into an empty one.'; end if; end $$;"];
@@ -33,6 +33,7 @@ for (const [t, rows] of tables) {
 out.push('set constraints all immediate;'); // checks every link between the rows now
 for (const [t] of tables) out.push(`alter table books.${t} enable trigger user;`);
 for (const t of SERIAL) out.push(`select setval(pg_get_serial_sequence('books.${t}', 'id'), coalesce((select max(id) from books.${t}), 0) + 1, false);`);
-out.push("insert into books.totals select date_trunc('month', day)::date, business_id, account_id, sum(debit - credit) from books.lines where not void group by 1, 2, 3;");
+out.push('select books.seed_shares();'); // a file from before businesses had their own owners
+out.push("insert into books.totals select date_trunc('month', books.counts_in(day, salary_month))::date, business_id, account_id, sum(debit - credit) from books.lines where not void group by 1, 2, 3;");
 out.push("do $$ begin if books.check_books() <> '[]' then raise exception 'The restored books do not add up: %', books.check_books(); end if; end $$;", 'commit;');
 console.log(out.join('\n'));

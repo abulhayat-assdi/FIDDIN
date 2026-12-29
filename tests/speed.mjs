@@ -25,5 +25,7 @@ await time('invoices', () => db.read(H, 'invoices', {}));
 await time('invoices with due', () => db.read(H, 'invoices', { state: 'due' }));
 await time('invoice', () => db.read(H, 'invoice', { id: 5 }));
 await time('report, all time', () => db.read(H, 'report', {}));
+await time('costs of a month', () => db.read(H, 'expenses', { month: '2026-11' }));
+await time('purchases of a month', () => db.read(H, 'purchases', { month: '2026-11' }));
 await time('version check', () => db.read(H, 'version'));
 await db.end();

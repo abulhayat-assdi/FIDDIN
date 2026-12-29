@@ -2,15 +2,15 @@
 // Panels for the things behind the entries: businesses, products, staff, contacts, equipment, owners, categories.
 import { useEffect, useRef, useState } from 'react';
 import { Paperclip, Plus, Receipt, Trash2 } from 'lucide-react';
-import { getSnap, newId, problem, save, toast, useRead, useSnap } from '@/lib/store';
+import { getScope, getSnap, newId, problem, save, toast, useRead, useSnap } from '@/lib/store';
 import { receiptLink } from '@/lib/api';
-import { isLow } from '@/lib/derive';
-import { clock, dayName, kindName, longMonth, money, niceDay, qty } from '@/lib/format';
-import type { Account, Asset, Business, Employee, Entry, EntryDetail, Party, Product, StatementRow } from '@/lib/types';
+import { isLow, sharesIn } from '@/lib/derive';
+import { clock, dayName, kindName, longMonth, money, niceDay, qty, toQty } from '@/lib/format';
+import type { Account, Agreement, Asset, Business, Employee, Entry, EntryDetail, Party, Product, StatementRow } from '@/lib/types';
 import { cx, Meter, Money, Panel, Pill, Row, Tile, useColour, Waiting } from './ui';
-import { askFirst, hide, leave, setDirty, show, useGo } from './panels';
-import { FormPanel, SaveBar } from './form';
-import { base, businessOptions, lined, openEntry } from './entries';
+import { askFirst, hide, leave, setDirty, show, stepAside, useGo } from './panels';
+import { Chips, FormPanel, SaveBar } from './form';
+import { base, businessOptions, lined, openEntry, planFields } from './entries';
 
 const YESNO = [{ v: 'true', t: 'Yes' }, { v: 'false', t: 'No' }];
 type Back = (() => void) | undefined;
@@ -24,7 +24,7 @@ export function editBusiness(b: Business | null) {
     shape={(p) => ({ ...p, id: b?.id, color: b?.head_office && p.color === s.settings.accent ? '' : p.color })} />);
 }
 export function editProduct(p: Product | null, back?: Back, business?: number) {
-  const s = getSnap(), f = base(s, business ?? null);
+  const s = getSnap(), scope = getScope(), f = base(s, business ?? (scope !== null && s.businesses.find((b) => b.id === scope)?.head_office ? null : scope));
   show(<FormPanel title={p ? 'Edit product' : 'New product'} action="product_save" done="Product saved" label="Save product" back={back} after={back || (p ? undefined : (r: { id: number }) => showProduct(r.id))}
     fields={[{ n: 'name', label: 'Product name', value: p?.name, required: true, focus: !p }, { ...f.business, value: p ? String(p.business_id) : f.business.value }, { n: 'sale_price', label: 'Sale price', type: 'money', value: lined(p?.sale_price || 0), half: true }, { n: 'unit', label: 'Unit', value: p?.unit || 'pcs', half: true },
       { n: 'reorder_level', label: 'Warn me when stock is', type: 'qty', value: p?.reorder_level ? String(p.reorder_level) : '', half: true }, { n: 'sku', label: 'Code (optional)', value: p?.sku, half: true }, { n: 'active', label: 'Show in sales', type: 'chips', options: YESNO, value: String(p?.active ?? true) }]}
@@ -56,9 +56,9 @@ function ProductPanel({ id, back }: { id: number; back?: Back }) {
 export const showProduct = (id: number, back?: Back) => show(<ProductPanel id={id} back={back} />);
 
 export function editStaff(e: Employee | null, back?: Back) {
-  const f = base(getSnap(), null);
+  const f = base(getSnap(), e ? null : getScope());
   show(<FormPanel title={e ? 'Edit staff member' : 'New staff member'} action="employee_save" done="Staff member saved" label="Save staff member" back={back}
-    fields={[{ n: 'name', label: 'Name', value: e?.name, required: true, focus: !e }, { n: 'phone', label: 'Phone', type: 'tel', value: e?.phone, half: true }, { n: 'designation', label: 'Role', value: e?.designation, half: true }, { ...f.business, label: 'Works for', value: e ? String(e.business_id) : f.business.value }, { n: 'salary', label: 'Monthly salary', type: 'money', value: lined(e?.salary || 0), half: true }, { n: 'join_date', label: 'Joined on', type: 'date', value: e?.join_date || '', half: true },
+    fields={[{ n: 'name', label: 'Name', value: e?.name, required: true, focus: !e }, { n: 'phone', label: 'Phone', type: 'tel', value: e?.phone, half: true }, { n: 'designation', label: 'Role', value: e?.designation, half: true }, { ...f.business, label: 'Works for', value: e ? String(e.business_id) : f.business.value }, { n: 'salary', label: 'Monthly salary', type: 'money', value: lined(e?.salary || 0), half: true }, { n: 'profit_pct', label: 'And % of the profit', type: 'qty', value: e?.profit_pct ? String(e.profit_pct) : '', half: true }, { n: 'join_date', label: 'Joined on', type: 'date', value: e?.join_date || '', },
       { n: 'active', label: 'Status', type: 'chips', options: [{ v: 'true', t: 'Working' }, { v: 'false', t: 'Left' }], value: String(e?.active ?? true) }]} shape={(p) => ({ ...p, id: e?.id })} />);
 }
 export function editContact(p: Party | null, back?: Back) {
@@ -102,13 +102,39 @@ export function OwnerRows({ rows, change }: { rows: OwnerRow[]; change: (r: Owne
     <div className="mt-1 flex items-center justify-between"><button type="button" className="btn" onClick={() => change([...rows, ownerRow()])}><Plus size={18} aria-hidden />Add owner</button><span aria-live="polite" className={cx('font-medium', total === 100 ? 'text-good' : 'text-bad')}>Total {total}%</span></div>
   </>;
 }
-function OwnersForm() {
-  const s = useSnap(), [rows, setRows] = useState(() => s.owners.map((o) => ownerRow(o.id, o.name, String(o.share)))), [busy, setBusy] = useState(false), request = useRef('');
+type ShareRow = { key: number; owner_id?: number; name: string; share: string; salary: string };
+/** Who owns one business, and who of them gets a percent of the profit as salary. The head office always holds what is left. */
+function SharesForm({ business }: { business: number }) {
+  const s = useSnap(), b = s.businesses.find((x) => x.id === business)!, now = s.today.slice(0, 7), head = b.head_office, started = s.paid.some((x) => x.business_id === business && (x.account_id === 3400 || x.account_id === 3100));
+  const [rows, setRows] = useState<ShareRow[]>(() => sharesIn(s, business, now).filter((x) => x.owner_id !== null).map((x) => ({ key: ++ownerKey, owner_id: x.owner_id!, name: s.owners.find((o) => o.id === x.owner_id)?.name || '', share: String(x.share), salary: x.salary ? String(x.salary) : '' }))), [from, setFrom] = useState(started ? now : ''), [busy, setBusy] = useState(false), [error, setError] = useState(''), request = useRef('');
   useEffect(() => { request.current = newId(); }, []);
-  const submit = async () => { setBusy(true); try { await save('owners_save', { owners: rows.map(({ id, name, share }) => ({ id, name, share })) }, request.current); setDirty(false); toast('Owners saved'); hide(); } catch (e) { toast(problem(e), true); setBusy(false); } };
-  return <Panel title="Owners and shares" close={() => leave()}><form noValidate onSubmit={(e) => { e.preventDefault(); if (!busy) submit(); }}><p className="mb-4 text-mute">Profit is split by these shares. They must add up to 100. A new split applies to all profit so far, not only to later months.</p><OwnerRows rows={rows} change={(r) => { setDirty(true); setRows(r); }} /><div className="h-5" /><SaveBar busy={busy}>Save owners</SaveBar></form></Panel>;
+  const num = (v: string) => { const n = toQty(v || '0'); return n === null || n > 100 ? NaN : n; }, round = (n: number) => Math.round(n * 1000) / 1000, sum = round(rows.reduce((t, r) => t + num(r.share), 0)), rest = round(100 - sum), pay = round(rows.reduce((t, r) => t + num(r.salary), 0));
+  const change = (l: ShareRow[]) => { setDirty(true); setError(''); setRows(l); }, edit = (k: number, n: Partial<ShareRow>) => change(rows.map((r) => (r.key === k ? { ...r, ...n } : r)));
+  const submit = async () => {
+    if (rows.some((r) => !r.name.trim())) return setError('Enter the name of every owner');
+    if ([sum, pay].some(Number.isNaN)) return setError('Every percent must be between 0 and 100'); if (head ? sum !== 100 : rest < 0) return setError(head ? `The shares add up to ${sum}. They must add up to 100` : `The shares are ${sum}, more than 100`); if (pay > 100) return setError('The salaries are more than 100 percent of the profit');
+    setBusy(true); const aside = stepAside(); toast('Saving', false, true);
+    try { await save('shares_save', { business_id: business, from, rows: [...(head ? [] : [{ head: true, share: String(rest) }]), ...rows.map((r) => ({ owner_id: r.owner_id, name: r.name.trim(), share: String(num(r.share)), salary: String(num(r.salary)) }))] }, request.current); toast('Owners saved'); aside.done(); } catch (e) { aside.failed(); toast(problem(e), true); setBusy(false); }
+  };
+  const small = 'text-sm text-mute', inner = 'input mt-0.5 text-right text-ink';
+  return <Panel title={`Owners of ${b.name}`} close={() => leave()}><form noValidate onSubmit={(e) => { e.preventDefault(); if (!busy) submit(); }}>
+    <p className="mb-4 text-mute">{head ? 'The head office gets its part of every business. These people share what it makes.' : 'Add an investor or partner of this business only. The head office holds the rest.'}</p>
+    {!head && <div className="mb-2.5 flex items-center gap-3 rounded-2xl bg-wash p-3.5"><Tile id={s.businesses.find((x) => x.head_office)?.id ?? null} /><span className="min-w-0 flex-1 truncate font-medium">{s.businesses.find((x) => x.head_office)?.name}</span><span className={cx('figure text-2xl', (rest < 0 || Number.isNaN(rest)) && 'text-bad')}>{Number.isNaN(rest) ? '?' : rest}%</span></div>}
+    {rows.map((r) => <div key={r.key} className="mb-2.5 rounded-2xl bg-fill p-3.5"><div className="flex gap-2"><input className="input min-w-0 flex-1" aria-label="Owner name" placeholder="Name" autoComplete="off" value={r.name} onChange={(e) => edit(r.key, { name: e.target.value })} /><button type="button" className="btn btn-ghost btn-icon" aria-label={`Remove ${r.name || 'owner'}`} onClick={() => change(rows.filter((x) => x.key !== r.key))}><Trash2 size={18} aria-hidden /></button></div>
+      <div className="mt-2.5 grid grid-cols-2 gap-2.5"><label className={small}>Share of profit, %<input className={inner} aria-label={`Share of ${r.name || 'owner'} in percent`} inputMode="decimal" autoComplete="off" value={r.share} onChange={(e) => edit(r.key, { share: e.target.value })} /></label><label className={small}>Salary, % of profit<input className={inner} aria-label={`Salary of ${r.name || 'owner'} in percent`} inputMode="decimal" autoComplete="off" placeholder="0" value={r.salary} onChange={(e) => edit(r.key, { salary: e.target.value })} /></label></div></div>)}
+    <div className="mt-1 mb-5 flex items-center justify-between gap-3"><button type="button" className="btn" onClick={() => change([...rows, { key: ++ownerKey, name: '', share: '', salary: '' }])}><Plus size={18} aria-hidden />{head ? 'Add owner' : 'Add owner or investor'}</button>{head && <span aria-live="polite" className={cx('font-medium', sum === 100 ? 'text-good' : 'text-bad')}>Total {Number.isNaN(sum) ? '?' : sum}%</span>}</div>
+    {error && <p role="alert" className="-mt-2 mb-4 text-sm font-medium text-bad">{error}</p>}
+    <p className="mb-5 text-sm text-mute">Salaries are taken first{pay > 0 && !Number.isNaN(pay) ? `, ${pay}% in all` : ''}. The shares split what is left.</p>
+    <span className="mb-1.5 block leading-tight font-medium">These percentages count</span><div className="mb-5"><Chips name="from" label="These percentages count" value={from} onChange={(v) => { setDirty(true); setFrom(v); }} options={[{ v: '', t: 'From the beginning' }, { v: now, t: `From ${longMonth(now)}` }]} /></div>
+    <SaveBar busy={busy}>Save owners</SaveBar></form></Panel>;
 }
-export const editOwners = () => show(<OwnersForm />);
+export const editShares = (business: number) => show(<SharesForm business={business} />);
+
+/** The monthly plan of a loan, its terms, and whether it is still open. */
+export function editAgreement(a: Agreement) {
+  const s = getSnap(), who = s.parties.find((p) => p.id === a.party_id)?.name || '', loan = a.kind === 'Loan';
+  show(<FormPanel title={loan ? `Loan from ${who}` : `Agreement with ${who}`} action="agreement_save" done="Saved" fields={[...(loan ? planFields(a) : []), { n: 'end_date', label: 'Ends on (optional)', type: 'date', value: a.end_date || '' }, { n: 'terms', label: 'Terms', type: 'long', value: a.terms }, { n: 'closed', label: 'Status', type: 'chips', options: [{ v: 'false', t: 'Open' }, { v: 'true', t: 'Closed' }], value: String(a.closed), hint: 'Closing it moves no money.' }]} shape={(p) => ({ ...p, id: a.id })} />);
+}
 
 /* ---------- one entry, with how it was booked ---------- */
 export function voidEntry(id: number, what = 'this entry') { askFirst({ text: `Void ${what}? It stays in your records but stops counting.`, yes: 'Void it', run: async () => { try { await save('void', { txn_id: String(id) }, newId()); toast('Entry voided'); hide(); } catch (e) { toast(problem(e), true); } } }); }

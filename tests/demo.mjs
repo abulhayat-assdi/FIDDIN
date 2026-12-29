@@ -34,6 +34,11 @@ export async function demo(name = 'demo', empty = false) {
   const tania = (await w('employee_save', { name: 'Tania', designation: 'Packing', business_id: AG, salary: P(12000), join_date: day(4, 1) })).id, imran = (await w('employee_save', { name: 'Imran', designation: 'Delivery', business_id: SH, salary: P(14000), join_date: day(4, 1) })).id;
   await e('salary', { day: day(1, 28), employee_id: tania, amount: 12000, money: 1000, month: m(1) }); await e('salary_advance', { day: day(0, 6), employee_id: imran, amount: 3000, money: 1010 });
   await e('investment_in', { day: day(3, 2), business_id: SH, deal: 'Loan', party_name: 'City Bank', amount: 100000, money: 1010, end_date: T }); await e('investment_out', { day: day(2, 2), business_id: HO, party_name: 'Meghna Foods', amount: 15000, money: 1000 });
+  await w('agreement_save', { id: snap.agreements.find((a) => a.kind === 'Loan').id, charge_pct: '1.5', back_pct: '5', end_date: T, terms: 'On the 5th of every month' });
+  // An investor holds a fifth of Amar Ghor, and Single Products runs on money from the head office. Last month is not shared yet.
+  await w('shares_save', { business_id: AG, from: m(4), rows: [{ head: true, share: '80' }, { name: 'Rakib', share: '20', salary: '5' }] });
+  await e('business_transfer', { day: day(1, 2), business_id: HO, to_business_id: SP, from: 1000, to: 1020, amount: 12000 });
+  await w('share_out', { day: day(1, 5), business_id: AG, month: m(2), money: 1020, to: 1000, items: [{ what: 'head', amount: P(9000) }, { what: 'profit', owner_id: snap.owners.find((o) => o.name === 'Rakib').id, amount: P(2250) }] });
   await e('asset_buy', { day: day(2, 20), business_id: HO, asset_name: 'Laptop', asset_category: 'Computer', amount: 48000, paid_by: `owner:${h}`, keeper: 'SUMON', place: 'Office' });
   await e('owner_take', { day: day(0, 18), business_id: AG, owner_id: h, amount: 15000, money: 1000 }); await e('owner_take', { day: T, business_id: SH, owner_id: s, amount: 10000, money: 1010 }, S);
   await w('party_save', { id: snap.parties.find((p) => p.name === 'Bashundhara Gifts').id, name: 'Bashundhara Gifts', type: 'Customer', phone: '01700-000001' });

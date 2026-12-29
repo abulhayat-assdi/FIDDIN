@@ -2,7 +2,7 @@
 import { useState, type ReactNode } from 'react';
 import { Printer } from 'lucide-react';
 import { useRead, useScope, useSnap } from '@/lib/store';
-import { ownerStandings, periodDates } from '@/lib/derive';
+import { headOffice, periodDates, standings } from '@/lib/derive';
 import { kindName, money, niceDay } from '@/lib/format';
 import type { Report } from '@/lib/types';
 import { cx, Failed, Seg, Toolbar, Waiting } from '@/components/ui';
@@ -20,12 +20,13 @@ export default function Reports() {
 }
 function Sheet({ d, from, dim }: { d: Report; from: string; dim: boolean }) {
   const s = useSnap(), scope = useScope(), acc = new Map(s.accounts.map((a) => [a.id, a]));
-  const part = (rows: [number, number][], type: string, sign: number) => rows.filter(([id]) => acc.get(id)?.type === type && (scope !== null || (id !== 1600 && id !== 2200))).map(([id, n]) => [acc.get(id)!.name, n * sign] as const);
+  const part = (rows: [number, number][], type: string, sign: number) => rows.filter(([id]) => acc.get(id)?.type === type && (scope !== null || (id !== 1600 && id !== 2200 && id !== 3400))).map(([id, n]) => [acc.get(id)!.name, n * sign] as const);
   const sum = (l: (readonly [string, number])[]) => l.reduce((t, x) => t + x[1], 0);
   const earned = part(d.period, 'Income', -1), spent = part(d.period, 'Expense', 1), profit = sum(earned) - sum(spent), have = part(d.balance, 'Asset', 1), owe = part(d.balance, 'Liability', -1), equity = [...part(d.balance, 'Equity', -1), ['Profit to date', d.earned_to_date] as const];
   const row = ([k, v]: readonly [string, number]) => <tr key={k}><td>{k}</td><td className="num">{money(v)}</td></tr>, total = (k: string, v: number, grand?: boolean) => <tr key={'t' + k} className={cx('font-semibold', grand ? 'text-lg' : '')}><td className={cx(grand ? 'border-t-[1.5px] border-ink' : 'border-t border-line')}>{k}</td><td className={cx('num', grand ? 'border-t-[1.5px] border-ink' : 'border-t border-line', v < 0 && grand && 'text-bad')}>{money(v)}</td></tr>, head = (k: string) => <tr key={'h' + k}><td colSpan={2} className="pt-5! font-medium text-mute">{k}</td></tr>;
   const card = (title: string, body: ReactNode) => <section className="keep min-w-0"><h2 className="text-lg">{title}</h2><table className="statement w-full"><tbody>{body}</tbody></table></section>, none = <tr><td className="text-mute">Nothing in this period</td><td /></tr>;
-  const paidOut = d.balance.find(([id]) => id === 3300)?.[1] || 0, owners = ownerStandings(s.owners.map((o) => { const x = d.owners.find((y) => y[0] === o.id); return { ...o, put_in: x?.[1] || 0, took: x?.[2] || 0 }; }), d.earned_to_date, paidOut);
+  // A report of one business holds only its own months, so the owners of the head office are complete only in the report of all of them.
+  const owners = scope === headOffice(s) ? [] : standings(s, scope, { profits: d.profits, stakes: d.stakes }).filter((o) => o.owner_id !== null);
   return (
     <div className={cx(dim && 'opacity-60')}>
       <p className="text-mute">{scope === null ? `${s.settings.company_name}, all businesses` : s.businesses.find((b) => b.id === scope)?.name}, {from ? niceDay(from) : 'the start'} to {niceDay(d.to)}</p>
@@ -36,7 +37,7 @@ function Sheet({ d, from, dim }: { d: Report; from: string; dim: boolean }) {
         {card(`Balance sheet on ${niceDay(d.to)}`, <>{head('What you have')}{have.map(row)}{total('Total', sum(have), true)}{head('What you owe')}{owe.length ? owe.map(row) : <tr><td className="text-mute">Nothing</td><td /></tr>}{total('Total', sum(owe))}{head('Owners and investors')}{equity.map(row)}{total('Total', sum(equity))}{total('Owed and owned together', sum(owe) + sum(equity), true)}</>)}
         {card('Marketing by channel', d.marketing.length ? d.marketing.map(([k, v]) => row([k || 'Not set', v])) : <tr><td className="text-mute">No marketing spend in this period.</td><td /></tr>)}
       </div>
-      {scope === null && <section className="mt-9 border-t border-line pt-6"><h2 className="mb-3.5 text-lg">Owners, up to {niceDay(d.to)}</h2><OwnerCards owners={owners} /></section>}
+      {owners.length > 0 && <section className="mt-9 border-t border-line pt-6"><h2 className="mb-3.5 text-lg">Owners, up to {niceDay(d.to)}</h2><OwnerCards owners={owners} /></section>}
     </div>
   );
 }

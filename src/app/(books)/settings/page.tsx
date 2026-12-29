@@ -2,19 +2,20 @@
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useRef, useState, type ReactNode } from 'react';
 import { Download, LogOut, Pencil, Plus, ShieldCheck } from 'lucide-react';
-import { getSnap, newId, problem, refresh, save, signOut, toast, useRead, useSnap, useStore } from '@/lib/store';
+import { getSnap, newId, problem, refresh, save, signOut, toast, useRead, useScope, useSnap, useStore } from '@/lib/store';
 import { read } from '@/lib/api';
 import { clock, kindName, money, MONTHS, niceDay } from '@/lib/format';
 import type { Account, Activity } from '@/lib/types';
-import { cx, Pill, Row, Spin, Waiting } from '@/components/ui';
-import { askFirst, show } from '@/components/panels';
+import { cx, Next, Pill, Row, Spin, Tile, Waiting } from '@/components/ui';
+import { askFirst, show, useGo } from '@/components/panels';
 import { collect, FieldBox, FormPanel, starting, type Field } from '@/components/form';
-import { editAccount } from '@/components/editors';
+import { editAccount, editBusiness, editShares } from '@/components/editors';
+import { headOffice, sharesIn } from '@/lib/derive';
 import { PasswordForm } from '@/components/login';
 import { LookChoice } from '@/components/shell';
 import { download } from '@/components/download';
 
-const TABS = [['company', 'Company'], ['invoice', 'Invoice'], ['accounts', 'Accounts and categories'], ['people', 'People and password'], ['books', 'Books and backup'], ['activity', 'Activity']] as const;
+const TABS = [['business', 'This business'], ['company', 'Company'], ['invoice', 'Invoice'], ['accounts', 'Accounts and categories'], ['people', 'People and password'], ['books', 'Books and backup'], ['activity', 'Activity']] as const;
 type Tab = (typeof TABS)[number][0];
 
 function Form({ fields, shape }: { fields: Field[]; shape?: (p: Record<string, unknown>) => Record<string, unknown> }) {
@@ -25,6 +26,14 @@ function Form({ fields, shape }: { fields: Field[]; shape?: (p: Record<string, u
 function Accounts() {
   const s = useSnap(), group = (t: string, l: Account[]) => <section className="mt-5"><h3>{t}</h3><ul>{l.map((a) => <Row key={a.id} onClick={() => editAccount(a)} title={a.name} end={a.active ? <Pencil size={16} className="text-mute" aria-hidden /> : <Pill>Hidden</Pill>} />)}</ul></section>, cat = (t: string) => s.accounts.filter((a) => a.kind === 'category' && a.type === t);
   return <><div className="flex items-center justify-between gap-3"><p className="text-mute">Rename these or add your own. Hidden ones stay in old records.</p><button className="btn" onClick={() => editAccount(null)}><Plus size={18} aria-hidden />Add</button></div>{group('Money accounts', s.accounts.filter((a) => a.kind === 'money'))}{group('Expense categories', cat('Expense'))}{group('Income categories', cat('Income'))}</>;
+}
+/** Everything that belongs to the business on screen, in one place. */
+function BusinessTab({ id }: { id: number }) {
+  const s = useSnap(), go = useGo(), b = s.businesses.find((x) => x.id === id)!, staff = s.employees.filter((e) => e.business_id === id && e.active).length, goods = s.products.filter((p) => p.business_id === id && p.active).length;
+  const who = sharesIn(s, id, s.today.slice(0, 7)).map((x) => `${x.owner_id === null ? 'Head office' : s.owners.find((o) => o.id === x.owner_id)?.name} ${x.share}%`).join(', ');
+  return <><div className="mb-4 flex items-center gap-4"><Tile id={id} size="xl" /><div className="min-w-0"><h2 className="truncate text-2xl">{b.name}</h2><p className="text-mute">{b.description || `Since ${niceDay(b.start_date)}`}</p></div></div>
+    <ul><Row onClick={() => editBusiness(b)} title="Name, code and colour" sub={`${b.name}, ${b.code}`} end={<Pencil size={16} className="text-mute" aria-hidden />} /><Row onClick={() => editShares(id)} title="Owners, shares and their salary" sub={who || 'Not set yet'} end={<Pencil size={16} className="text-mute" aria-hidden />} />
+      <Row onClick={() => go('/staff')} title="Staff" sub={staff ? `${staff} working` : 'Nobody yet'} end={<Next />} />{id !== headOffice(s) && <Row onClick={() => go('/products')} title="Products" sub={goods ? `${goods} on sale` : 'None yet'} end={<Next />} />}</ul></>;
 }
 function People() {
   const s = useSnap(), r = useRead<{ user_id: string; email: string; name: string }[]>('members', {}), [change, setChange] = useState(false);
@@ -67,12 +76,13 @@ function ActivityTab() {
     {r.data && !end && rows.length >= 60 && <button className="btn mt-4 w-full" onClick={async () => { try { v.current = s.version; const l = await read<Activity[]>('activity', { before_id: rows.at(-1)!.id }); setMore([...more, ...l]); setEnd(l.length < 60); } catch (e) { toast(problem(e), true); } }}>Show older changes</button>}</>;
 }
 function Settings() {
-  const s = useSnap(), wanted = useSearchParams().get('tab') as Tab | null, [tab, setTab] = useState<Tab>(wanted && TABS.some((t) => t[0] === wanted) ? wanted : 'company'), dark = useStore((x) => x.dark), set = s.settings;
+  const s = useSnap(), wanted = useSearchParams().get('tab') as Tab | null, scope = useScope(), [chosen, setTab] = useState<Tab | null>(wanted && TABS.some((t) => t[0] === wanted) ? wanted : null), inside = scope !== null, first: Tab = inside && scope !== headOffice(s) ? 'business' : 'company', tab = chosen && (chosen !== 'business' || inside) ? chosen : first, dark = useStore((x) => x.dark), set = s.settings;
   const panes: Record<Tab, () => ReactNode> = {
+    business: () => <BusinessTab id={scope!} />,
     company: () => <><div className="mb-6 border-b border-line pb-4"><LookChoice /></div><Form key={String(dark)} fields={[{ n: 'company_name', label: 'Company name', value: set.company_name, required: true }, { n: 'tagline', label: 'Short line under the name (optional)', value: set.tagline }, { n: 'currency', label: 'Currency sign', value: set.currency, required: true, half: true }, { n: 'number_style', label: 'Number style', type: 'select', half: true, value: set.number_style, options: [{ v: 'lakh', t: '1,00,000 (lakh)' }, { v: 'thousand', t: '100,000' }] }, { n: 'fiscal_month', label: 'Financial year starts in', type: 'select', value: String(set.fiscal_month), options: MONTHS.map((m, i) => ({ v: String(i + 1), t: m })) }, { n: 'accent', label: 'Company colour', type: 'colour', value: set.accent }]} /></>,
     invoice: () => <Form fields={[{ n: 'invoice_address', label: 'Address printed on invoices', type: 'long', value: set.invoice_address }, { n: 'invoice_phone', label: 'Phone on invoices', type: 'tel', value: set.invoice_phone }, { n: 'invoice_footer', label: 'Line at the bottom', value: set.invoice_footer }]} />,
     accounts: () => <Accounts />, people: () => <People />, books: () => <BooksTab />, activity: () => <ActivityTab />,
   };
-  return <div className="grid gap-x-10 md:grid-cols-[200px_minmax(0,600px)]"><div role="tablist" aria-label="Settings" className="mb-5 flex gap-0.5 self-start max-md:overflow-x-auto max-md:[scrollbar-width:none] md:sticky md:top-[84px] md:flex-col">{TABS.map(([k, t]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={cx('min-h-[42px] rounded-[10px] px-3.5 text-left whitespace-nowrap', tab === k ? 'font-semibold max-md:bg-ink max-md:text-sheet md:bg-fill-2' : 'text-mute hover:text-ink')}>{t}</button>)}</div><div role="tabpanel" key={tab} className="min-w-0">{panes[tab]()}</div></div>;
+  return <div className="grid gap-x-10 md:grid-cols-[200px_minmax(0,600px)]"><div role="tablist" aria-label="Settings" className="mb-5 flex gap-0.5 self-start max-md:overflow-x-auto max-md:[scrollbar-width:none] md:sticky md:top-[84px] md:flex-col">{TABS.filter(([k]) => k !== 'business' || inside).map(([k, t]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={cx('min-h-[42px] rounded-[10px] px-3.5 text-left whitespace-nowrap', tab === k ? 'font-semibold max-md:bg-ink max-md:text-sheet md:bg-fill-2' : 'text-mute hover:text-ink')}>{k === 'business' ? s.businesses.find((b) => b.id === scope)?.name : t}</button>)}</div><div role="tabpanel" key={tab} className="min-w-0">{panes[tab]()}</div></div>;
 }
 export default function Page() { return <Suspense fallback={<Waiting />}><Settings /></Suspense>; }

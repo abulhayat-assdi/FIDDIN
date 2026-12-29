@@ -1,7 +1,7 @@
 'use client';
 import { useDeferredValue, useMemo, useState } from 'react';
 import { Receipt, Search, ShoppingCart } from 'lucide-react';
-import { problem, toast, useRead, useScope, warm } from '@/lib/store';
+import { problem, toast, useRead, useTradeScope, warm } from '@/lib/store';
 import { read } from '@/lib/api';
 import { money, niceDay } from '@/lib/format';
 import type { InvoiceRow, Payload } from '@/lib/types';
@@ -12,7 +12,7 @@ import { invoiceState } from '@/components/invoice-state';
 
 const PAGE = 60;
 export default function Invoices() {
-  const scope = useScope(), go = useGo(), [state, setState] = useState<'' | 'paid' | 'due' | 'void'>(''), [q, setQ] = useState(''), slow = useDeferredValue(q.trim());
+  const scope = useTradeScope(), go = useGo(), [state, setState] = useState<'' | 'paid' | 'due' | 'void'>(''), [q, setQ] = useState(''), slow = useDeferredValue(q.trim());
   const p = useMemo(() => { const o: Payload = {}; if (scope) o.business_id = scope; if (state) o.state = state; if (slow) o.q = slow; return o; }, [scope, state, slow]);
   const r = useRead<InvoiceRow[]>('invoices', p), key = JSON.stringify(p) + r.fresh, [more, setMore] = useState({ key: '', rows: [] as InvoiceRow[], end: false }), [busy, setBusy] = useState(false), extra = more.key === key ? more : { rows: [], end: false }, rows = [...(r.data || []), ...extra.rows];
   const next = async () => { const last = rows.at(-1)!; setBusy(true); try { const l = await read<InvoiceRow[]>('invoices', { ...p, before_day: last.day, before_id: last.id }); setMore({ key, rows: [...extra.rows, ...l], end: l.length < PAGE }); } catch (e) { toast(problem(e), true); } setBusy(false); };

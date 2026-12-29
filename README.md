@@ -29,6 +29,16 @@ The publishable key is meant to be public. The build stops if it is given a secr
 
 All of it is in the app under Settings and Businesses. Nothing about the company is in the code.
 
+## How a month's profit is shared
+
+The owners' money goes into the head office, which sends it to the businesses. Each business has its own owners. The head office is one of them, with 100% until an investor or partner is added.
+
+1. **Profit of a month** is the income, less the cost of the goods sold, all other costs, and that month's planned loan payment.
+2. **Salaries set as a percent** of that amount come first.
+3. **What is left** is split by the owners' shares. The head office's part is sent to it, and its own owners share what remains after its own costs.
+
+Shares hold from a month on, so changing them never touches months that came before. A salary, a loan payment or a share of profit always counts in the month it is for, even if it is paid later.
+
 ## Backups
 
 The free plan keeps no backups, and pauses a project that nobody has used for a week. Download one from Settings, Books, about once a week, and keep it somewhere safe: it holds all your figures. Photos of receipts stay in Supabase and are not in the file.

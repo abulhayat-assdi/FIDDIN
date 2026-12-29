@@ -4,7 +4,7 @@ import { Fragment, Suspense, useDeferredValue, useMemo, useState } from 'react';
 import { Download, List, Search, X } from 'lucide-react';
 import { problem, toast, useRead, useScope, useSnap } from '@/lib/store';
 import { read } from '@/lib/api';
-import { periodDates } from '@/lib/derive';
+import { headOffice, periodDates } from '@/lib/derive';
 import { dayName, kindName, money, toPaisa } from '@/lib/format';
 import type { Entry, Payload } from '@/lib/types';
 import { cx, Empty, Failed, Seg, Spin, Toolbar, Waiting } from '@/components/ui';
@@ -14,7 +14,7 @@ import { download, csv } from '@/components/download';
 
 const PAGE = 60;
 function Records() {
-  const s = useSnap(), scope = useScope(), url = useSearchParams(), account = Number(url.get('account')) || null;
+  const s = useSnap(), here = useScope(), head = here !== null && here === headOffice(s), [own, setOwn] = useState(false), scope = head && !own ? null : here, url = useSearchParams(), account = Number(url.get('account')) || null;
   const [flow, setFlow] = useState<'' | 'in' | 'out' | 'none'>(''), [q, setQ] = useState(url.get('q') || ''), [when, setWhen] = useState('all'), [from, setFrom] = useState(''), [to, setTo] = useState(''), [acc, setAcc] = useState(account), slow = useDeferredValue(q.trim());
   const [seen, setSeen] = useState(account); if (seen !== account) { setSeen(account); setAcc(account); }
   const dates = when === 'custom' ? [from, to] : when === 'all' ? ['', ''] : periodDates(when, s.today, s.settings.fiscal_month);
@@ -37,6 +37,7 @@ function Records() {
       <select aria-label="Period" className="input quiet w-auto! flex-1 md:order-3 md:flex-none" value={when} onChange={(e) => setWhen(e.target.value)}><option value="all">Any date</option><option value="month">This month</option><option value="last">Last month</option><option value="year">This financial year</option><option value="custom">Choose dates</option></select>
       <button className="btn max-md:btn-icon md:order-4 md:ml-auto" onClick={file} disabled={saving} aria-label="Export as a spreadsheet">{saving ? <Spin /> : <Download size={18} aria-hidden />}<span className="max-md:hidden">Export</span></button>
     </Toolbar>
+    {head && <div className="mb-3"><Seg small label="Whose records" value={own ? 'own' : 'all'} onChange={(v) => setOwn(v === 'own')} items={[['all', 'Every business'], ['own', 'Head office only']]} /></div>}
     {when === 'custom' && <Toolbar><input type="date" aria-label="From date" className="input quiet w-auto!" value={from} onChange={(e) => setFrom(e.target.value)} /><span className="text-mute">to</span><input type="date" aria-label="To date" className="input quiet w-auto!" value={to} onChange={(e) => setTo(e.target.value)} /></Toolbar>}
     {acc && <p className="mb-3"><button className="btn btn-sm bg-wash" onClick={() => setAcc(null)}>{s.accounts.find((a) => a.id === acc)?.name}<X size={15} aria-label="Show every account" /></button></p>}
     {r.error && !r.data ? <Failed text={r.error} again={r.again} /> : !r.data ? <Waiting rows={7} /> : !rows.length ? (bare ? <Empty icon={List} action={<button className="btn btn-primary" onClick={() => openFinder()}>New entry</button>}>No entries yet. Your first one shows up here.</Empty> : <Empty icon={List}>Nothing matches. Change the search or the filter.</Empty>) :
