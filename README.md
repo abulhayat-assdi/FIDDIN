@@ -6,14 +6,16 @@ It is a Next.js app exported as plain files. The browser talks straight to a Pos
 
 ## First set-up
 
-Do steps 1 to 5 in the Supabase dashboard and step 6 in Netlify. Keys and passwords go only into those two dashboards, never into this repository or a chat.
+Do steps 1 to 5 in the Supabase dashboard and step 6 in Cloudflare. Passwords and secret keys go only into those dashboards, never into this repository or a chat.
 
 1. **Project.** Create a new project on the free plan. Pick the region Mumbai (`ap-south-1`) or Singapore (`ap-southeast-1`): it decides how fast the app feels in Bangladesh and cannot be changed later. Leave the Data API on.
 2. **Tables.** In the SQL editor run every file in `supabase/migrations`, one after the other, in the order of their names.
 3. **Logins.** Under Authentication, turn off new user sign-ups. Then add one user for each person, with their email and a password they choose, and mark the email as confirmed.
 4. **Your details.** Open `supabase/fiddin.sql`, put the two real login emails in place of the examples, and run it in the SQL editor. Do not commit the real emails.
-5. **Address.** Once Netlify has given the site an address, set it as the Site URL under Authentication, URL configuration. Password reset mails point there.
-6. **Netlify.** Import this repository. The build settings are read from `netlify.toml`. Add these environment variables, from Supabase's API keys page, then deploy:
+5. **Address.** Once Cloudflare has given the site an address, set it as the Site URL under Authentication, URL configuration. Password reset mails point there.
+6. **Cloudflare.** Under Workers & Pages choose Create application, connect GitHub, pick this repository and give the project the name in `wrangler.jsonc` (they must match). Build command `npm run build`, deploy command `npx wrangler deploy`. The app gets the address `NAME.YOUR-SUBDOMAIN.workers.dev`.
+
+The build reads three public values from `.env.production`. They ship inside the page, so they are safe to keep here:
 
 | Name | Value |
 | --- | --- |
@@ -41,19 +43,17 @@ Run `restore.sql` against the new database, then add each person again with `sel
 
 ## A copy for another company
 
-Copy this repository, create a separate Supabase project and Netlify site, and follow the set-up. Skip `supabase/fiddin.sql`: run `select books.add_member('email', 'NAME');` for the first person, set `NEXT_PUBLIC_APP_NAME`, and the app asks for the rest on first open. `npm run icons` redraws the icons. No data is shared between copies.
+Copy this repository, create a separate Supabase project and Cloudflare project, put their own values in `.env.production` and a new name in `wrangler.jsonc`, and follow the set-up. Skip `supabase/fiddin.sql`: run `select books.add_member('email', 'NAME');` for the first person, and the app asks for the rest on first open. `npm run icons` redraws the icons. No data is shared between copies.
 
 ## Android app
 
-The site can already be added to a phone's home screen and opens without a connection. For an APK, wrap the live address as a Trusted Web Activity (for example with Bubblewrap), sign it, and add `ANDROID_PACKAGE` and `ANDROID_CERT` (the signing certificate's SHA-256 fingerprint) to Netlify's variables. The next build publishes the file that lets the app open full screen. Keep the signing key out of the repository.
+The site can already be added to a phone's home screen and opens without a connection. For an APK, wrap the live address as a Trusted Web Activity (for example with Bubblewrap), sign it, and add `ANDROID_PACKAGE` and `ANDROID_CERT` (the signing certificate's SHA-256 fingerprint) to `.env.production` (both are public). The next build publishes the file that lets the app open full screen. Keep the signing key out of the repository.
 
 ## Putting a new version online
 
-1. Push the change to a branch and open a pull request.
-2. An owner opens it on GitHub and presses **Merge pull request**, then **Confirm merge**. Keep the choice "Create a merge commit": the newest commit on `main` is then the owner's.
-3. Netlify builds `main` by itself, in about a minute.
+Push to `main`: Cloudflare builds and publishes it by itself. The free plan gives 3,000 build minutes a month, one build at a time. A change that needs a new migration goes into Supabase before the push.
 
-Netlify's free plan refuses to build a private repository when the newest commit is by someone outside the Netlify team ("Unrecognized Git contributor"). The owner's GitHub account must be connected to their Netlify user, under User settings, Connected accounts. A change that needs a new migration goes into Supabase before the merge.
+The app started on Netlify, whose free plan does not build a private repository for commits by anyone outside its team. `netlify.toml` stays until that site is closed.
 
 ## Working on it
 
@@ -72,6 +72,6 @@ npm run test:app             # the real app in a browser, on computer and phone 
 npm run speed                # 50,000 entries
 ```
 
-Change the database only with a new file in `supabase/migrations`. Give every `update` and `delete` in it a `where`: Supabase refuses one without it when it comes through its API, although the SQL editor lets it pass. A test checks this. Run a new migration on Supabase before pushing the app that needs it. A production deploy costs 15 of Netlify's 300 free monthly credits, so gather changes before pushing to `main`; pushes that do not touch the app are skipped.
+Change the database only with a new file in `supabase/migrations`. Give every `update` and `delete` in it a `where`: Supabase refuses one without it when it comes through its API, although the SQL editor lets it pass. A test checks this. Run a new migration on Supabase before pushing the app that needs it.
 
 Fonts: Anek, under the SIL Open Font License (`src/app/fonts/OFL.txt`).

@@ -1,6 +1,5 @@
 # Plain static files: no functions, so ordinary use costs only a little bandwidth.
-# On the free plan Netlify builds a private repository only when the newest commit on main was made by a member of the
-# Netlify team. So changes reach main through a pull request that an owner merges on GitHub with a merge commit.
+# The old home of the app. New versions go to Cloudflare (wrangler.jsonc); Netlify's free plan blocks commits made for the owners.
 [build]
   command = "npm run build"
   publish = "out"
