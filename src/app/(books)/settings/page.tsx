@@ -11,6 +11,7 @@ import { askFirst, show } from '@/components/panels';
 import { collect, FieldBox, FormPanel, starting, type Field } from '@/components/form';
 import { editAccount } from '@/components/editors';
 import { PasswordForm } from '@/components/login';
+import { LookChoice } from '@/components/shell';
 import { download } from '@/components/download';
 
 const TABS = [['company', 'Company'], ['invoice', 'Invoice'], ['accounts', 'Accounts and categories'], ['people', 'People and password'], ['books', 'Books and backup'], ['activity', 'Activity']] as const;
@@ -68,7 +69,7 @@ function ActivityTab() {
 function Settings() {
   const s = useSnap(), wanted = useSearchParams().get('tab') as Tab | null, [tab, setTab] = useState<Tab>(wanted && TABS.some((t) => t[0] === wanted) ? wanted : 'company'), dark = useStore((x) => x.dark), set = s.settings;
   const panes: Record<Tab, () => ReactNode> = {
-    company: () => <Form key={String(dark)} fields={[{ n: 'company_name', label: 'Company name', value: set.company_name, required: true }, { n: 'tagline', label: 'Short line under the name (optional)', value: set.tagline }, { n: 'currency', label: 'Currency sign', value: set.currency, required: true, half: true }, { n: 'number_style', label: 'Number style', type: 'select', half: true, value: set.number_style, options: [{ v: 'lakh', t: '1,00,000 (lakh)' }, { v: 'thousand', t: '100,000' }] }, { n: 'fiscal_month', label: 'Financial year starts in', type: 'select', value: String(set.fiscal_month), options: MONTHS.map((m, i) => ({ v: String(i + 1), t: m })) }, { n: 'accent', label: 'Company colour', type: 'colour', value: set.accent }]} />,
+    company: () => <><div className="mb-6 border-b border-line pb-4"><LookChoice /></div><Form key={String(dark)} fields={[{ n: 'company_name', label: 'Company name', value: set.company_name, required: true }, { n: 'tagline', label: 'Short line under the name (optional)', value: set.tagline }, { n: 'currency', label: 'Currency sign', value: set.currency, required: true, half: true }, { n: 'number_style', label: 'Number style', type: 'select', half: true, value: set.number_style, options: [{ v: 'lakh', t: '1,00,000 (lakh)' }, { v: 'thousand', t: '100,000' }] }, { n: 'fiscal_month', label: 'Financial year starts in', type: 'select', value: String(set.fiscal_month), options: MONTHS.map((m, i) => ({ v: String(i + 1), t: m })) }, { n: 'accent', label: 'Company colour', type: 'colour', value: set.accent }]} /></>,
     invoice: () => <Form fields={[{ n: 'invoice_address', label: 'Address printed on invoices', type: 'long', value: set.invoice_address }, { n: 'invoice_phone', label: 'Phone on invoices', type: 'tel', value: set.invoice_phone }, { n: 'invoice_footer', label: 'Line at the bottom', value: set.invoice_footer }]} />,
     accounts: () => <Accounts />, people: () => <People />, books: () => <BooksTab />, activity: () => <ActivityTab />,
   };

@@ -23,9 +23,11 @@ function quote(rows) {
 }
 for (const [t, rows] of tables) {
   const columns = rows.length ? Object.keys(rows[0]) : [];
+  for (const c of columns) if (!/^[a-z_]+$/.test(c)) throw new Error('Unknown column ' + c);
   const conflict = REPLACE[t] ? ` on conflict (${REPLACE[t]}) do update set ${columns.filter((c) => c !== REPLACE[t]).map((c) => `${c} = excluded.${c}`).join(', ')}` : '';
   for (let i = 0; i < rows.length; i += 500) {
-    out.push(`insert into books.${t}${SERIAL.includes(t) ? ' overriding system value' : ''} select * from jsonb_populate_recordset(null::books.${t}, ${quote(rows.slice(i, i + 500))})${conflict};`);
+    // Columns are named, so a file made before a column existed still fits: the new column takes its default.
+    out.push(`insert into books.${t} (${columns.join(', ')})${SERIAL.includes(t) ? ' overriding system value' : ''} select ${columns.join(', ')} from jsonb_populate_recordset(null::books.${t}, ${quote(rows.slice(i, i + 500))})${conflict};`);
   }
 }
 out.push('set constraints all immediate;'); // checks every link between the rows now

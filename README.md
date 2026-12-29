@@ -9,7 +9,7 @@ It is a Next.js app exported as plain files. The browser talks straight to a Pos
 Do steps 1 to 5 in the Supabase dashboard and step 6 in Netlify. Keys and passwords go only into those two dashboards, never into this repository or a chat.
 
 1. **Project.** Create a new project on the free plan. Pick the region Mumbai (`ap-south-1`) or Singapore (`ap-southeast-1`): it decides how fast the app feels in Bangladesh and cannot be changed later. Leave the Data API on.
-2. **Tables.** In the SQL editor run `supabase/migrations/20261229000001_tables.sql`, then `supabase/migrations/20261229000002_functions.sql`.
+2. **Tables.** In the SQL editor run every file in `supabase/migrations`, one after the other, in the order of their names.
 3. **Logins.** Under Authentication, turn off new user sign-ups. Then add one user for each person, with their email and a password they choose, and mark the email as confirmed.
 4. **Your details.** Open `supabase/fiddin.sql`, put the two real login emails in place of the examples, and run it in the SQL editor. Do not commit the real emails.
 5. **Address.** Once Netlify has given the site an address, set it as the Site URL under Authentication, URL configuration. Password reset mails point there.
@@ -31,7 +31,7 @@ All of it is in the app under Settings and Businesses. Nothing about the company
 
 The free plan keeps no backups, and pauses a project that nobody has used for a week. Download one from Settings, Books, about once a week, and keep it somewhere safe: it holds all your figures. Photos of receipts stay in Supabase and are not in the file.
 
-To restore, create a new project, run the two migrations, then:
+To restore, create a new project, run all the migrations, then:
 
 ```bash
 node scripts/restore.mjs backup.json > restore.sql
@@ -64,6 +64,6 @@ npm run test:app             # the real app in a browser, on computer and phone 
 npm run speed                # 50,000 entries
 ```
 
-Change the database only with a new file in `supabase/migrations`. A production deploy costs 15 of Netlify's 300 free monthly credits, so gather changes before pushing to `main`; pushes that do not touch the app are skipped.
+Change the database only with a new file in `supabase/migrations`. Give every `update` and `delete` in it a `where`: Supabase refuses one without it when it comes through its API, although the SQL editor lets it pass. A test checks this. Run a new migration on Supabase before pushing the app that needs it. A production deploy costs 15 of Netlify's 300 free monthly credits, so gather changes before pushing to `main`; pushes that do not touch the app are skipped.
 
 Fonts: Anek, under the SIL Open Font License (`src/app/fonts/OFL.txt`).

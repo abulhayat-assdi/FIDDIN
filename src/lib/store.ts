@@ -9,8 +9,9 @@ import { style } from './format';
 import type { Payload, Snapshot } from './types';
 
 type Phase = 'start' | 'login' | 'recovery' | 'ready' | 'denied' | 'failed';
-type State = { phase: Phase; snap: Snapshot | null; error: string; stale: boolean; scope: number | null; dark: boolean; toast: { id: number; text: string; bad: boolean } | null };
-let state: State = { phase: 'start', snap: null, error: '', stale: false, scope: null, dark: false, toast: null };
+export type Look = 'auto' | 'light' | 'dark';
+type State = { phase: Phase; snap: Snapshot | null; error: string; stale: boolean; scope: number | null; dark: boolean; look: Look; toast: { id: number; text: string; bad: boolean } | null };
+let state: State = { phase: 'start', snap: null, error: '', stale: false, scope: null, dark: false, look: 'auto', toast: null };
 const listeners = new Set<() => void>();
 const START = state;
 function set(next: Partial<State>) { state = { ...state, ...next }; listeners.forEach((f) => f()); }
@@ -21,6 +22,7 @@ export const useScope = () => useStore((s) => s.scope);
 export const getSnap = () => state.snap!;
 
 function accept(snap: Snapshot, fresh: boolean) {
+  snap.subscriptions ??= []; // the copy kept on the phone may be from an older version of the app
   style.currency = snap.settings.currency; style.lakh = snap.settings.number_style === 'lakh';
   const scope = snap.businesses.some((b) => b.id === state.scope && b.active) ? state.scope : null;
   set({ snap, phase: 'ready', error: '', stale: !fresh, scope });
@@ -28,10 +30,13 @@ function accept(snap: Snapshot, fresh: boolean) {
 }
 
 export function setScope(id: number | null) { set({ scope: id }); try { sessionStorage.setItem('scope', String(id ?? '')); } catch {} }
-export function setDark(dark: boolean, save = true) {
+const night = () => matchMedia('(prefers-color-scheme: dark)');
+/** Light, dark, or whatever the phone is set to. */
+export function setLook(look: Look, save = true) {
+  const dark = look === 'auto' ? night().matches : look === 'dark';
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  if (save) try { localStorage.setItem('theme', dark ? 'dark' : 'light'); } catch {}
-  set({ dark });
+  if (save) try { if (look === 'auto') localStorage.removeItem('theme'); else localStorage.setItem('theme', look); } catch {}
+  set({ dark, look });
 }
 
 let toastId = 0;
@@ -65,7 +70,8 @@ export function start() {
   if (started) return;
   started = true;
   let theme = ''; try { theme = localStorage.getItem('theme') || ''; const sc = Number(sessionStorage.getItem('scope')); if (sc) set({ scope: sc }); } catch {}
-  setDark(theme ? theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches, false);
+  setLook(theme === 'dark' || theme === 'light' ? theme : 'auto', false);
+  night().addEventListener('change', () => { if (state.look === 'auto') setLook('auto', false); });
   auth.onAuthStateChange((event, session) => {
     if (event === 'PASSWORD_RECOVERY') return set({ phase: 'recovery' });
     if (event === 'SIGNED_OUT') { cache.clear(); wipe(); return set({ phase: 'login', snap: null, scope: null }); }

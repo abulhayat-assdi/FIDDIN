@@ -5,7 +5,7 @@ import { Paperclip, Plus, Receipt, Trash2 } from 'lucide-react';
 import { getSnap, newId, problem, save, toast, useRead, useSnap } from '@/lib/store';
 import { receiptLink } from '@/lib/api';
 import { isLow } from '@/lib/derive';
-import { clock, dayName, kindName, money, niceDay, qty } from '@/lib/format';
+import { clock, dayName, kindName, longMonth, money, niceDay, qty } from '@/lib/format';
 import type { Account, Asset, Business, Employee, Entry, EntryDetail, Party, Product, StatementRow } from '@/lib/types';
 import { cx, Meter, Money, Panel, Pill, Row, Tile, useColour, Waiting } from './ui';
 import { askFirst, hide, leave, setDirty, show, useGo } from './panels';
@@ -19,12 +19,13 @@ export function editBusiness(b: Business | null) {
   const s = getSnap();
   show(<FormPanel title={b ? 'Edit business' : 'Add business'} action="business_save" done={b ? 'Business saved' : 'Business added'} label={b ? 'Save business' : 'Add business'} note={b ? undefined : 'If it already runs, add its opening balances afterwards.'}
     fields={[{ n: 'name', label: 'Business name', value: b?.name, required: true, focus: !b }, { n: 'code', label: 'Short code', value: b?.code, required: true, hint: 'Two letters work best, like AG. Invoices read AG-0001.' }, { n: 'color', label: 'Colour', type: 'colour', value: b?.color || (b?.head_office ? s.settings.accent : '#5b3a8e') }, { n: 'description', label: 'What it does', type: 'long', value: b?.description },
+      ...(b?.head_office ? [] : [{ n: 'subscriptions', label: 'Do users pay it every month, like a software?', type: 'chips' as const, options: YESNO, value: String(b?.subscriptions ?? false) }]),
       ...(b ? (b.head_office ? [] : [{ n: 'active', label: 'Status', type: 'chips' as const, options: [{ v: 'true', t: 'Active' }, { v: 'false', t: 'Closed' }], value: String(b.active) }]) : [{ n: 'start_date', label: 'Start date', type: 'date' as const, value: s.today }])]}
     shape={(p) => ({ ...p, id: b?.id, color: b?.head_office && p.color === s.settings.accent ? '' : p.color })} />);
 }
 export function editProduct(p: Product | null, back?: Back, business?: number) {
   const s = getSnap(), f = base(s, business ?? null);
-  show(<FormPanel title={p ? 'Edit product' : 'New product'} action="product_save" done="Product saved" label="Save product" back={back} after={back}
+  show(<FormPanel title={p ? 'Edit product' : 'New product'} action="product_save" done="Product saved" label="Save product" back={back} after={back || (p ? undefined : (r: { id: number }) => showProduct(r.id))}
     fields={[{ n: 'name', label: 'Product name', value: p?.name, required: true, focus: !p }, { ...f.business, value: p ? String(p.business_id) : f.business.value }, { n: 'sale_price', label: 'Sale price', type: 'money', value: lined(p?.sale_price || 0), half: true }, { n: 'unit', label: 'Unit', value: p?.unit || 'pcs', half: true },
       { n: 'reorder_level', label: 'Warn me when stock is', type: 'qty', value: p?.reorder_level ? String(p.reorder_level) : '', half: true }, { n: 'sku', label: 'Code (optional)', value: p?.sku, half: true }, { n: 'active', label: 'Show in sales', type: 'chips', options: YESNO, value: String(p?.active ?? true) }]}
     shape={(x) => ({ ...x, id: p?.id })} />);
@@ -32,7 +33,7 @@ export function editProduct(p: Product | null, back?: Back, business?: number) {
 export function adjustStock(p: Product | null, back?: Back) {
   const s = getSnap();
   if (!s.products.length) return editProduct(null);
-  show(<FormPanel title="Adjust stock" action="stock_adjust" done="Stock updated" label="Update stock" back={back} after={back} extraLabel="Add a note"
+  show(<FormPanel title="Correct the stock count" action="stock_adjust" done="Stock updated" label="Update stock" back={back} after={back} extraLabel="Add a note"
     fields={[{ n: 'product_id', label: 'Product', type: 'select', value: String((p || s.products[0]).id), options: s.products.map((g) => ({ v: String(g.id), t: g.name, note: `${qty(g.qty)} ${g.unit} now` })) }, { n: 'direction', label: 'Change', type: 'chips', options: [{ v: 'add', t: 'Add stock' }, { v: 'remove', t: 'Remove stock' }] },
       { n: 'reason', label: 'Why', type: 'chips', options: (d) => (d.direction === 'remove' ? ['Damaged or lost', 'Count correction', 'Sample or gift'] : ['Opening stock', 'Count correction']).map((v) => ({ v, t: v })), value: p ? 'Count correction' : 'Opening stock' },
       { n: 'qty', label: 'Quantity', type: 'qty', required: true, half: true }, { n: 'cost', label: 'Cost each', type: 'money', half: true, required: true, value: lined(p?.cost || 0), when: (d) => d.direction === 'add' }, { n: 'day', label: 'Date', type: 'day' }, { n: 'note', label: 'Note', type: 'long', extra: true }]}
@@ -48,7 +49,7 @@ function ProductPanel({ id, back }: { id: number; back?: Back }) {
       <p className="text-mute">{s.businesses.find((b) => b.id === p.business_id)?.name}{p.sku && `, ${p.sku}`}</p>
       <p className="mt-4 mb-6"><span className="figure text-5xl">{qty(p.qty)}</span> <span className="text-mute">{p.unit} in stock</span> {isLow(p) && <Pill tone="bad">Low</Pill>}{p.reorder_level > 0 && <Meter className="mt-3" part={p.qty / (p.reorder_level * 3)} color={isLow(p) ? 'var(--bad)' : c.of(p.business_id)} />}</p>
       <dl>{fact('Average cost', money(p.cost))}{fact('Sells for', money(p.sale_price))}{p.sale_price > 0 && p.cost > 0 && fact('You make on each', <strong className={gain < 0 ? 'text-bad' : 'text-good'}>{money(gain)}</strong>)}{fact('Worth at cost', money(p.value))}{p.reorder_level > 0 && fact('Warn at', `${qty(p.reorder_level)} ${p.unit}`)}</dl>
-      <div className="mt-6 flex flex-wrap gap-2"><button className="btn btn-primary" onClick={() => openEntry('sale', preset)}>Sell</button><button className="btn" onClick={() => openEntry('purchase', preset)}>Buy more</button><button className="btn" onClick={() => adjustStock(p, again)}>Adjust</button><button className="btn" onClick={() => editProduct(p, again)}>Edit</button></div>
+      <div className="mt-6 flex flex-wrap gap-2"><button className="btn btn-primary" onClick={() => openEntry('sale', preset)}>Sell</button><button className="btn" onClick={() => openEntry('purchase', preset)}>{p.qty > 0 ? 'Buy more' : 'Buy'}</button><button className="btn" onClick={() => adjustStock(p, again)}>Adjust</button><button className="btn" onClick={() => editProduct(p, again)}>Edit</button></div>
     </Panel>
   );
 }
@@ -121,6 +122,8 @@ function EntryPanel({ e }: { e: Entry }) {
       {e.void && <p className="mt-3"><Pill tone="bad">Void, does not count</Pill></p>}
       {e.parts.length > 0 && <p className="mt-4">{e.parts.join(', ')}</p>}{e.note && <p className="mt-2 whitespace-pre-line">{e.note}</p>}
       <div className="mt-4 flex flex-wrap gap-2">{e.receipt && <button className="btn" onClick={receipt}><Paperclip size={18} aria-hidden />Open receipt</button>}{r.data?.invoice_id && <button className="btn" onClick={() => go(`/invoice?id=${r.data!.invoice_id}`)}><Receipt size={18} aria-hidden />Open invoice</button>}</div>
+      {r.data && r.data.items.length > 0 && <ul className="mt-6">{r.data.items.map((x, i) => <Row key={i} title={x.name} sub={`${qty(x.qty)} ${x.unit}, ${money(Math.round(x.value / x.qty))} each${e.kind === 'sale' ? ' at cost' : ''}`} end={<span className="num font-semibold">{money(x.value)}</span>} />)}</ul>}
+      {r.data && r.data.plans.length > 0 && <ul className="mt-6">{r.data.plans.map((x, i) => <Row key={i} title={`${x.plan || 'Subscription'}, ${longMonth(x.month)}`} sub={`${qty(x.users)} ${x.users === 1 ? 'user' : 'users'} at ${money(x.price)}`} end={<span className="num font-semibold">{money(x.amount)}</span>} />)}</ul>}
       <h3 className="mt-7 mb-1">How it was booked</h3>
       {!r.data ? r.error || <Waiting rows={2} /> : <>
         <table className="w-full"><thead><tr className="border-b border-line text-left text-[15px] text-mute"><th className="pb-2 font-medium">Account</th><th className="pb-2 text-right font-medium">Debit</th><th className="pb-2 text-right font-medium">Credit</th></tr></thead><tbody>{r.data.lines.map((l, i) => <tr key={i} className="border-b border-line last:border-0"><td className="py-2.5 pr-3">{acc(l.account_id)}<small className="block text-sm text-mute">{name(l.business_id)}</small></td><td className="num py-2.5 text-right">{l.debit ? money(l.debit) : ''}</td><td className="num py-2.5 pl-3 text-right">{l.credit ? money(l.credit) : ''}</td></tr>)}</tbody></table>

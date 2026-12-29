@@ -47,20 +47,33 @@ export async function write<T>(name: string, p: Payload, request: string): Promi
   }
 }
 
-/** Photos are made smaller on the phone first, so they upload fast and the free storage lasts. */
-export async function uploadReceipt(file: File): Promise<string> {
-  let body: Blob = file, ext = 'pdf';
-  if (file.type !== 'application/pdf') {
-    const img = await createImageBitmap(file).catch(() => { throw new ApiError('This photo cannot be read. Use a JPG, PNG or PDF.'); });
-    const k = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement('canvas');
-    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-    c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
-    body = await new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new ApiError('This photo cannot be read.'))), 'image/jpeg', 0.8));
-    ext = 'jpg';
+export type Receipt = { body: Blob; ext: 'webp' | 'jpg' | 'pdf'; name: string; was: number };
+const SMALL = 200 * 1024;
+/** Makes a photo small enough to upload in a moment, about 200 KB at most and still easy to read, so the free storage lasts for years. */
+export async function shrink(file: File): Promise<Receipt> {
+  if (file.type === 'application/pdf') {
+    if (file.size > 2 * 1024 * 1024) throw new ApiError('This PDF is larger than 2 MB. Add a photo of it instead.');
+    return { body: file, ext: 'pdf', name: file.name, was: file.size };
   }
-  if (body.size > 5 * 1024 * 1024) throw new ApiError('The receipt is larger than 5 MB.');
+  const img = await createImageBitmap(file).catch(() => { throw new ApiError('This photo cannot be read. Use a JPG, PNG or PDF.'); });
+  const c = document.createElement('canvas'), g = c.getContext('2d')!;
+  let best: Blob | null = null;
+  for (const [side, quality] of [[1500, 0.7], [1500, 0.5], [1200, 0.5], [1000, 0.4]] as const) {
+    const k = Math.min(1, side / Math.max(img.width, img.height));
+    c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+    g.imageSmoothingQuality = 'high'; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+    const draw = (type: string) => new Promise<Blob | null>((ok) => c.toBlob(ok, type, quality));
+    // WebP is about a third smaller. A browser that cannot write it hands back another type.
+    best = await draw('image/webp'); if (best?.type !== 'image/webp') best = await draw('image/jpeg');
+    if (best && best.size <= SMALL) break;
+  }
+  img.close(); c.width = c.height = 0;
+  if (!best) throw new ApiError('This photo cannot be read.');
+  return { body: best, ext: best.type === 'image/webp' ? 'webp' : 'jpg', name: file.name || 'Receipt photo', was: file.size };
+}
+export async function uploadReceipt({ body, ext }: Receipt): Promise<string> {
   const path = `${new Date().getFullYear()}/${crypto.randomUUID()}.${ext}`;
-  await send(`/storage/v1/object/receipts/${path}`, { method: 'POST', body, headers: { 'Content-Type': ext === 'pdf' ? 'application/pdf' : 'image/jpeg', 'Cache-Control': 'max-age=31536000' } });
+  await send(`/storage/v1/object/receipts/${path}`, { method: 'POST', body, headers: { 'Content-Type': ext === 'pdf' ? 'application/pdf' : `image/${ext === 'jpg' ? 'jpeg' : 'webp'}`, 'Cache-Control': 'max-age=31536000' } });
   return path;
 }
 export async function receiptLink(path: string): Promise<string> {

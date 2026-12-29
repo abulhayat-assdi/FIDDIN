@@ -39,11 +39,14 @@ const cash = (s, b, acc) => s.balances.filter((x) => x[0] === b && x[1] === acc)
     await t.btn('Expense', p.locator('main')).click(); await t.dlg.waitFor(); await t.btn('Save', t.dlg).click(); await p.waitForSelector('text=Enter an amount'); await p.waitForSelector('text=Choose the business');
     await t.amount('1234567.5'); assert.equal(await t.dlg.getByLabel('Amount', { exact: true }).inputValue(), '12,34,567.5');
     await t.amount('1250.55'); await t.pick('Marketing'); await t.pick('Facebook'); await t.pick('Amar Ghor'); await t.pick('bKash');
-    await p.click('text=Add a note or receipt'); await p.getByLabel('Note').fill('Boost আমার ঘর');
-    const png = readFileSync(new URL('../public/icon-512.png', import.meta.url)); await p.setInputFiles('input[type=file]', { name: 'bill.png', mimeType: 'image/png', buffer: png });
+    await p.click('text=Add a note'); await p.getByLabel('Note').fill('Boost আমার ঘর');
+    // A photo as big as a phone camera's: it must come out small, and still be a picture.
+    const big = Buffer.from(await p.evaluate(async () => { const c = document.createElement('canvas'); c.width = 3000; c.height = 4000; const g = c.getContext('2d'); for (let i = 0; i < 60000; i++) { g.fillStyle = `hsl(${(i * 47) % 360} 60% ${30 + (i % 50)}%)`; g.fillRect((i * 911) % 3000, (i * 577) % 4000, 40, 26); } const b = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.95)); const u = new Uint8Array(await b.arrayBuffer()); let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(s); }), 'base64');
+    assert.ok(big.length > 1e6); assert.ok(await t.dlg.getByText('Take photo').isVisible()); assert.equal(await t.dlg.locator('input[capture=environment]').count(), 1);
+    await t.dlg.locator('input[type=file]').last().setInputFiles({ name: 'bill.jpg', mimeType: 'image/jpeg', buffer: big }); await p.waitForSelector('text=made smaller from'); assert.ok(await t.dlg.getByAltText('The receipt you added').evaluate((e) => e.decode().then(() => e.naturalWidth > 700)));
     await p.screenshot({ path: '/tmp/shots/form-phone.png' });
     await t.btn('Save', t.dlg).click(); await t.toast('Expense: saved');
-    const s = await t.snap(); assert.equal(cash(s, 2, 1020), cash(before, 2, 1020) - 125055); assert.equal(t.a.files.size, 1); assert.match(s.recent[0].receipt, /\.jpg$/);
+    const s = await t.snap(); assert.equal(cash(s, 2, 1020), cash(before, 2, 1020) - 125055); assert.equal(t.a.files.size, 1); assert.match(s.recent[0].receipt, /\.webp$/); assert.ok([...t.a.files.values()][0].length <= 200 * 1024);
     await p.click('[aria-label=Main] >> text=Records'); await p.click('text=Boost আমার ঘর'); await p.waitForSelector('text=How it was booked'); await p.waitForSelector('text=Added by HAYAT');
     await p.click('text=Void this entry'); await p.click('button:text-is("Void it")'); await t.toast('Entry voided'); assert.equal(cash(await t.snap(), 2, 1020), cash(before, 2, 1020));
     await t.close();
@@ -52,7 +55,7 @@ const cash = (s, b, acc) => s.balances.filter((x) => x[0] === b && x[1] === acc)
   test('sale, part paid, due collected, goods returned, printed invoice', async () => {
     const t = await open('a_sale'), { p } = t;
     await p.keyboard.press('n'); await t.btn('New sale', t.dlg).click(); await t.pick('Amar Ghor'); await t.dlg.getByLabel('Item 1', { exact: true }).selectOption({ label: await t.dlg.getByLabel('Item 1', { exact: true }).locator('option', { hasText: 'Glass spice' }).innerText() });
-    await t.dlg.getByLabel('Quantity').fill('3'); await t.dlg.getByLabel('Discount').fill('50'); await t.dlg.getByLabel('Paid now').fill('2000'); await p.waitForSelector('text=will stay due');
+    await t.dlg.getByLabel('How many (pcs)').fill('3'); await p.waitForSelector('text=3 pcs at'); await t.dlg.getByLabel('Discount').fill('50'); await t.dlg.getByLabel('Paid now').fill('2000'); await p.waitForSelector('text=will stay due');
     await t.dlg.getByRole('button', { name: /Save sale/ }).click(); await p.waitForSelector('text=Not fully paid, so enter the customer');
     await t.dlg.getByRole('combobox', { name: 'Customer' }).fill('Rahim'); await p.click('[role=option]:has-text("Rahim Store")'); await p.screenshot({ path: '/tmp/shots/sale-desk.png' });
     await t.dlg.getByRole('button', { name: /Save sale/ }).click(); await p.waitForURL(/invoice\?id=/); await p.waitForSelector('article >> text=৳2,500');
@@ -76,10 +79,10 @@ const cash = (s, b, acc) => s.balances.filter((x) => x[0] === b && x[1] === acc)
     await go('Repay a loan'); await F.getByLabel('Loan amount').fill('100'); await F.getByLabel('Interest').fill('10'); await ok('Repay a loan');
     await go('Money back from an investment'); await F.getByLabel('Profit received').fill('70'); await ok('Money back'); await go('Pay profit to an investor'); await t.amount('5'); await t.pick('Amar Ghor'); await ok('Pay profit');
     await go('Opening balance'); await t.pick('A customer owes us'); await t.amount('900'); await F.getByRole('combobox', { name: 'Name' }).fill('Old Friend'); await t.pick('Single Products'); await ok('Opening balance');
-    await go('Buy stock'); await t.pick('Single Products'); await F.getByLabel('Quantity').fill('2'); await F.getByLabel('Cost each').fill('333.33'); await F.getByLabel(/Transport/).fill('0.01'); await ok('Stock added');
+    await go('Buy products'); await t.pick('Single Products'); await F.getByLabel('How many').fill('2'); await F.getByLabel('Cost each').fill('333.33'); await F.getByLabel(/Transport/).fill('0.01'); await ok('Purchase saved');
     const s = await t.snap(); assert.equal(s.recent[0].amount, 66667);
     const at = async (path, button) => { await p.click(`aside >> a[href="${path}"]`); await p.locator('main').getByRole('button', { name: button }).first().click(); await F.waitFor(); };
-    await at('/products', 'Add'); await F.getByLabel('Product name').fill('Mug'); await t.pick('Amar Ghor'); await F.getByLabel('Sale price').fill('150'); await ok('Product saved'); await at('/products', 'Adjust'); await F.getByLabel('Product').selectOption({ label: 'Mug, 0 pcs now' }); await F.getByLabel('Quantity').fill('4'); await F.getByLabel('Cost each').fill('80'); await ok('Stock updated');
+    await at('/products', 'Add product'); await F.getByLabel('Product name').fill('Mug'); await t.pick('Amar Ghor'); await F.getByLabel('Sale price').fill('150'); await F.locator('button[type=submit]').click(); await t.toast('Product saved'); await F.getByRole('heading', { name: 'Mug' }).waitFor(); await p.keyboard.press('Escape'); await F.waitFor({ state: 'detached' }); await at('/products', 'Correct the stock count'); await F.getByLabel('Product').selectOption({ label: 'Mug, 0 pcs now' }); await F.getByLabel('Quantity').fill('4'); await F.getByLabel('Cost each').fill('80'); await ok('Stock updated');
     await p.click('main >> text=Mug'); await t.btn('Sell', F).click(); await F.getByRole('heading', { name: 'New sale' }).waitFor(); await t.btn('Back', F).click(); await t.btn('Edit', F).click(); await F.getByLabel('Unit').fill('box'); await F.locator('button[type=submit]').click(); await p.waitForSelector('text=box in stock'); await p.keyboard.press('Escape');
     await at('/businesses', 'Add business'); await F.getByLabel('Business name').fill('Tea Room'); await F.getByLabel('Short code').fill('AG'); await F.locator('button[type=submit]').click(); await t.toast('Short code AG is already used'); await F.getByLabel('Short code').fill('TR'); await ok('Business added'); await p.waitForSelector('main >> text=Tea Room');
     await at('/staff', 'Add staff member'); await F.getByLabel('Name').fill('Rafi'); await t.pick('Amar Ghor'); await ok('Staff member saved'); await p.click('aside >> a[href="/equipment"]'); await p.click('main >> text=Printer'); await p.click('text=Sold or thrown away'); await ok('Saved'); await p.waitForSelector('main >> text=Gone');
@@ -88,6 +91,41 @@ const cash = (s, b, acc) => s.balances.filter((x) => x[0] === b && x[1] === acc)
     await p.goto(t.base + '/settings?tab=accounts'); await p.locator('main').getByRole('button', { name: 'Add' }).click(); await F.getByLabel('Name').fill('Tea and snacks'); await ok('Added'); await p.waitForSelector('main >> text=Tea and snacks');
     await p.click('text=Books and backup'); await p.click('text=Check now'); await p.waitForSelector('text=Everything adds up.'); const [d] = await Promise.all([p.waitForEvent('download'), p.click('text=Download backup')]); const file = JSON.parse(readFileSync(await d.path(), 'utf8')); assert.ok(file.tables.lines.length > 200); await t.toast('Backup downloaded');
     await p.click('text=Activity'); await p.waitForSelector('main >> text=Contact আমিন স্টোর added'); await p.click('aside >> text=Reports'); await p.waitForSelector('text=Owed and owned together'); await t.close();
+  });
+
+  test('buying from the expense form, a new product in it, and a receipt', async () => {
+    const t = await open('a_buy', PHONE, { empty: true }), { p } = t, F = t.dlg;
+    await t.btn('Expense', p.locator('main')).click(); await t.btn('Buy products', F).click(); await F.getByRole('heading', { name: 'Buy products' }).waitFor(); await t.pick('Sourcing Hub');
+    await F.getByLabel('Name of the new product').fill('Clay mug'); await F.locator('button[type=submit]').click(); await p.waitForSelector('text=Enter how many you bought');
+    await F.getByLabel('How many').fill('40'); await F.getByLabel('Cost each').fill('85.50'); await F.getByLabel('You sell it for').fill('150'); await p.waitForSelector('text=40 pcs at ৳85.50'); await p.screenshot({ path: '/tmp/shots/buy-phone.png' });
+    await F.locator('input[type=file]').last().setInputFiles({ name: 'bill.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 sample') }); await p.waitForSelector('text=bill.pdf');
+    await F.locator('button[type=submit]').click(); await t.toast('Purchase saved'); await F.waitFor({ state: 'detached' });
+    const s = await t.snap(), g = s.products[0]; assert.deepEqual([g.name, g.qty, g.cost, g.sale_price, g.business_id], ['Clay mug', 40, 8550, 15000, 3]); assert.match(s.recent[0].receipt, /\.pdf$/); assert.equal(cash(s, 3, 1000), -342000);
+    await t.btn('Records', p.locator('[aria-label=Main]')).or(p.locator('[aria-label=Main] >> text=Records')).first().click(); await p.click('main >> text=Products bought'); await p.waitForSelector('text=40 pcs, ৳85.50 each'); await t.close();
+  });
+
+  test('subscription income: users and price, last month is remembered', async () => {
+    const t = await open('a_subs', PHONE), { p } = t, F = t.dlg, before = await t.snap();
+    await t.btn('Subscription', p.locator('main')).click(); await F.getByRole('heading', { name: 'Subscription income' }).waitFor(); await p.waitForSelector('text=already has 51 users');
+    await F.getByLabel('For which month').fill(before.months.length ? before.today.slice(0, 7) : ''); assert.equal(await F.getByLabel('Each user pays').first().inputValue(), '300');
+    await F.locator('button[type=submit]').click(); await p.waitForSelector('text=Enter how many users paid'); await F.getByLabel('How many users').first().fill('5'); await t.pick('bKash'); await p.waitForSelector('text=5 users at ৳300'); await p.screenshot({ path: '/tmp/shots/subs-form-phone.png' });
+    await F.locator('button[type=submit]').click(); await t.toast('Subscription income: saved'); await F.waitFor({ state: 'detached' });
+    const s = await t.snap(); assert.equal(cash(s, 2, 1020) - cash(before, 2, 1020), 150000); assert.equal(s.subscriptions.filter((x) => x.month === s.today.slice(0, 7)).reduce((a, x) => a + x.users, 0), 56);
+    await p.click('[aria-label=Main] >> text=More'); await p.click('main >> text=Subscriptions'); await p.waitForSelector('main >> text=56'); await p.screenshot({ path: '/tmp/shots/subs-phone.png', fullPage: true });
+    await p.click('main >> text=Every month'); await p.locator('main li button').first().click(); await p.waitForURL(/account=4050/); await p.locator('main ul > li button').first().click(); await p.waitForSelector('text=5 users at ৳300'); await t.close();
+  });
+
+  test('light and dark: one tap on a phone, kept, and like the phone', async () => {
+    const t = await open('a_look', { ...PHONE, colorScheme: 'dark' }), { p } = t, now = () => p.evaluate(() => [document.documentElement.dataset.theme, getComputedStyle(document.querySelector('main')).backgroundColor]);
+    assert.equal((await now())[0], 'dark'); await p.screenshot({ path: '/tmp/shots/home-dark.png' }); await p.locator('header').getByRole('button', { name: 'Switch to light mode' }).click(); assert.deepEqual(await now(), ['light', 'rgb(255, 255, 255)']); await p.screenshot({ path: '/tmp/shots/home-light.png', fullPage: true });
+    await p.reload(); await p.waitForSelector('#main'); assert.equal((await now())[0], 'light'); await p.click('[aria-label=Main] >> text=More'); await t.btn('Like phone', p.locator('main')).click(); assert.equal((await now())[0], 'dark');
+    await p.emulateMedia({ colorScheme: 'light' }); await p.waitForFunction(() => document.documentElement.dataset.theme === 'light'); await t.btn('Dark', p.locator('main')).click(); await p.reload(); await p.waitForSelector('#main'); assert.equal((await now())[0], 'dark'); await t.close();
+  });
+
+  test('opens on a copy kept by an older version of the app', async () => {
+    const t = await open('a_old', PHONE), { p } = t; let hold = true;
+    await p.evaluate(() => new Promise((ok) => { const r = indexedDB.open('books'); r.onsuccess = () => { const o = r.result.transaction('kv', 'readwrite').objectStore('kv'), g = o.get('snapshot'); g.onsuccess = () => { const x = g.result, s = x.subscriptions ? x : x.value || x; delete s.subscriptions; for (const b of s.businesses || []) delete b.subscriptions; o.put(x, 'snapshot').onsuccess = () => ok(); }; }; }));
+    t.a.opts.fail = (path) => hold && path.includes('book_read'); await p.reload(); await p.waitForSelector('main >> text=Money in hand'); await t.btn('Expense', p.locator('main')).waitFor(); hold = false; await t.close();
   });
 
   test('a lost answer or a double tap never saves twice; typing is never lost', async () => {
@@ -141,8 +179,8 @@ const cash = (s, b, acc) => s.balances.filter((x) => x[0] === b && x[1] === acc)
       // The page's own security rule forbids eval, which the checker needs, so it is lifted for this test only.
       await p.route('**/*', async (r) => { if (r.request().resourceType() !== 'document') return r.fallback(); const x = await r.fetch(); r.fulfill({ response: x, body: (await x.text()).replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, '') }); });
       const id = (await t.a.db.q('select max(id) as id from books.invoices'))[0].id;
-      for (const x of ['', 'records', 'invoices', `invoice?id=${id}`, 'dues', 'products', 'businesses', 'staff', 'equipment', 'owners', 'loans', 'reports', 'contacts', 'settings', 'settings?tab=books', 'settings?tab=activity', 'more']) { await p.goto(`${t.base}/${x}`); await p.waitForSelector('#main'); await p.waitForFunction(() => !document.querySelector('[aria-label=Loading]')); await look(x || 'home'); }
-      for (const x of ['Expense', 'New sale', 'Pay a supplier']) { await p.goto(t.base); await p.waitForSelector('#main'); await p.keyboard.press('n'); if (x === 'Expense') await look('new entry'); await t.dlg.getByRole('combobox').fill(x); await p.keyboard.press('Enter'); await t.dlg.getByRole('heading', { name: x }).waitFor(); if (x === 'New sale') await t.pick('Amar Ghor'); await look('form ' + x); }
+      for (const x of ['', 'records', 'invoices', `invoice?id=${id}`, 'dues', 'products', 'subscriptions', 'businesses', 'staff', 'equipment', 'owners', 'loans', 'reports', 'contacts', 'settings', 'settings?tab=books', 'settings?tab=activity', 'more']) { await p.goto(`${t.base}/${x}`); await p.waitForSelector('#main'); await p.waitForFunction(() => !document.querySelector('[aria-label=Loading]')); await look(x || 'home'); }
+      for (const x of ['Expense', 'New sale', 'Buy products', 'Subscription income', 'Pay a supplier']) { await p.goto(t.base); await p.waitForSelector('#main'); await p.keyboard.press('n'); if (x === 'Expense') await look('new entry'); await t.dlg.getByRole('combobox').fill(x); await p.keyboard.press('Enter'); await t.dlg.getByRole('heading', { name: x }).waitFor(); if (x === 'New sale' || x === 'Buy products') await t.pick('Amar Ghor'); await look('form ' + x); }
       assert.deepEqual(bad, []); await t.close();
     });
 

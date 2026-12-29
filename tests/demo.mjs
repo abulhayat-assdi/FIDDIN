@@ -28,6 +28,9 @@ export async function demo(name = 'demo', empty = false) {
     await e('expense', { day: day(i, 12), business_id: SH, category: 5500, amount: 2400 + i * 130, paid_by: '1010', note: 'Courier' }); await e('expense', { day: day(i, 15), business_id: SP, category: 5100, channel: 'TikTok', amount: i === 3 ? 16500 : 2900, paid_by: '1030' });
   }
   await e('expense', { day: day(0, 4), business_id: AG, category: 5600, amount: 3200, paid_by: 'credit', party_name: 'Box House', due_date: `${m(0)}-10` });
+  // Amar Ghor also sells a monthly plan.
+  const ag = snap.businesses.find((b) => b.id === AG); await w('business_save', { ...ag, subscriptions: 'true' });
+  for (let i = 6; i >= 0; i--) await w('subscription', { day: day(i, 7), business_id: AG, money: 1020, month: m(i), items: [{ plan: 'Basic', users: String(18 + (6 - i) * 4), price: P(300) }, { plan: 'Pro', users: String(3 + (6 - i)), price: P(750) }] });
   const tania = (await w('employee_save', { name: 'Tania', designation: 'Packing', business_id: AG, salary: P(12000), join_date: day(4, 1) })).id, imran = (await w('employee_save', { name: 'Imran', designation: 'Delivery', business_id: SH, salary: P(14000), join_date: day(4, 1) })).id;
   await e('salary', { day: day(1, 28), employee_id: tania, amount: 12000, money: 1000, month: m(1) }); await e('salary_advance', { day: day(0, 6), employee_id: imran, amount: 3000, money: 1010 });
   await e('investment_in', { day: day(3, 2), business_id: SH, deal: 'Loan', party_name: 'City Bank', amount: 100000, money: 1010, end_date: T }); await e('investment_out', { day: day(2, 2), business_id: HO, party_name: 'Meghna Foods', amount: 15000, money: 1000 });

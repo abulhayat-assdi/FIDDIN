@@ -3,12 +3,12 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Check, ChevronsUpDown, CloudOff, Ellipsis, Moon, Plus, Search, Sun, X } from 'lucide-react';
-import { refresh, setDark, setScope, signOut, start, useScope, useSnap, useStore, warm } from '@/lib/store';
+import { refresh, setLook, setScope, type Look, signOut, start, useScope, useSnap, useStore, warm } from '@/lib/store';
 import { businessColour, pair, readable } from '@/lib/colour';
 import { configured } from '@/lib/api';
 import { cashOf, duesOf } from '@/lib/derive';
 import { money } from '@/lib/format';
-import { cx, Tile, Toast, Waiting } from './ui';
+import { cx, Seg, Tile, Toast, Waiting } from './ui';
 import { isOpen, Panels } from './panels';
 import { openFinder } from './search';
 import { PAGES } from './nav';
@@ -51,7 +51,9 @@ function Switcher({ compact }: { compact?: boolean }) {
     </div>
   );
 }
-export function ThemeButton({ long }: { long?: boolean }) { const dark = useStore((s) => s.dark), Icon = dark ? Sun : Moon, text = dark ? 'Light look' : 'Dark look'; return <button type="button" className={cx('btn', long ? 'w-full' : 'btn-ghost btn-icon')} aria-label={text} onClick={() => setDark(!dark)}><Icon size={18} aria-hidden />{long && text}</button>; }
+function ThemeButton({ className }: { className?: string }) { const dark = useStore((s) => s.dark), Icon = dark ? Sun : Moon; return <button type="button" className={cx('btn btn-ghost btn-icon', className)} aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'} onClick={() => setLook(dark ? 'light' : 'dark')}><Icon size={20} aria-hidden /></button>; }
+/** Light, dark, or the same as the phone. */
+export function LookChoice() { const look = useStore((s) => s.look); return <div className="flex min-h-[58px] flex-wrap items-center justify-between gap-x-3 gap-y-1.5"><span className="font-medium">Light or dark</span><Seg<Look> label="Light or dark" value={look} onChange={setLook} items={[['light', 'Light'], ['dark', 'Dark'], ['auto', 'Like phone']]} /></div>; }
 
 const SOON: Record<string, () => void> = {
   '/records': () => {}, '/invoices': () => warm('invoices', {}),
@@ -90,7 +92,7 @@ function Books({ children }: { children: ReactNode }) {
           {one && page?.scoped && <button type="button" onClick={() => setScope(null)} aria-label={`Showing ${one.name}. Show all businesses`} className="flex min-h-[34px] items-center gap-[7px] rounded-full bg-wash pr-2 pl-[5px] text-[15px] font-medium max-md:hidden"><Tile id={one.id} size="s" />{one.name}<X size={15} className="text-mute" aria-hidden /></button>}
           <span className="flex-1 max-md:hidden" />
           {stale && <button type="button" className="btn btn-sm btn-ghost text-warn" onClick={() => refresh()}><CloudOff size={17} aria-hidden /><span className="max-xs:sr-only">Not up to date</span></button>}
-          <button type="button" className="btn btn-ghost btn-icon md:hidden" aria-label="Search" onClick={() => openFinder(true)}><Search size={21} aria-hidden /></button>
+          <button type="button" className="btn btn-ghost btn-icon md:hidden" aria-label="Search" onClick={() => openFinder(true)}><Search size={21} aria-hidden /></button><ThemeButton className="md:hidden" />
           <button type="button" className="btn btn-primary max-md:hidden" onClick={() => openFinder()}><Plus size={18} aria-hidden />New entry</button>
         </header>
         <main id="main" tabIndex={-1} className="min-h-[calc(100dvh-68px)] rounded-t-[22px] bg-sheet px-[18px] pt-5 pb-[calc(118px+env(safe-area-inset-bottom))] outline-none md:min-h-0 md:max-w-[1680px] md:rounded-none md:px-[30px] md:pt-2 md:pb-14">

@@ -1,17 +1,20 @@
 'use client';
 // Forms with several items: a sale, a stock purchase, and goods coming back.
 import { useEffect, useRef, useState } from 'react';
-import { PackagePlus, Plus, Trash2 } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import { getSnap, newId, problem, save, toast, useSnap, useStore, warm } from '@/lib/store';
 import { money, qty as showQty, times, toPaisa, toQty } from '@/lib/format';
 import type { Invoice, Payload } from '@/lib/types';
-import { cx, Empty, Panel, Roll } from './ui';
-import { hide, leave, setDirty, show, useGo } from './panels';
+import { uploadReceipt, type Receipt } from '@/lib/api';
+import { cx, Panel, Roll } from './ui';
+import { hide, leave, setDirty, useGo } from './panels';
 import { collect, FieldBox, focusError, MoneyInput, SaveBar, starting, type Field, type Values } from './form';
-import { base, businessOptions, lined, type Preset } from './entries';
-import { editProduct } from './editors';
+import { ReceiptBox } from './receipt';
+import { base, businessOptions, lined, switchFor, type Preset } from './entries';
 
-type Item = { key: number; product: string; text: string; qty: string; price: string };
+/** "product" is an id, NEW for a product typed in while buying, or empty for a service on a sale. */
+type Item = { key: number; product: string; text: string; unit: string; sells: string; qty: string; price: string };
+const NEW = 'new';
 let keys = 0;
 
 export function ItemsForm({ kind, preset }: { kind: 'sale' | 'purchase'; preset: Preset }) {
@@ -25,14 +28,14 @@ export function ItemsForm({ kind, preset }: { kind: 'sale' | 'purchase'; preset:
       paid: { n: 'paid', label: 'Paid now', type: 'amount' }, money: { ...f.money, label: sale ? 'Received in' : 'Paid from' }, due: { n: 'due_date', label: 'The rest is due on', type: 'date' }, day: f.day, note: { ...f.note, extra: false, label: 'Note (optional)' },
     };
   });
-  const [d, setD] = useState<Values>(() => starting(Object.values(fields), s.today)), [errors, setErrors] = useState<Values>({}), [busy, setBusy] = useState(false), [touched, setTouched] = useState(false);
+  const [d, setD] = useState<Values>(() => starting(Object.values(fields), s.today)), [errors, setErrors] = useState<Values>({}), [busy, setBusy] = useState(false), [touched, setTouched] = useState(false), [receipt, setReceipt] = useState<Receipt | null>(null);
   const goods = s.products.filter((p) => String(p.business_id) === d.business_id && p.active);
   const blank = (business: string, product?: number): Item => {
     const list = getSnap().products.filter((p) => String(p.business_id) === business && p.active), p = list.find((x) => x.id === product) || list[0];
-    return { key: ++keys, product: p ? String(p.id) : '', text: '', qty: '1', price: p ? lined(sale ? p.sale_price : p.cost) : '' };
+    return { key: ++keys, product: p ? String(p.id) : sale ? '' : NEW, text: '', unit: 'pcs', sells: '', qty: sale ? '1' : '', price: p ? lined(sale ? p.sale_price : p.cost) : '' };
   };
   const [items, setItems] = useState<Item[]>(() => (d.business_id ? [blank(d.business_id, preset.product)] : []));
-  const request = useRef(''), form = useRef<HTMLFormElement>(null);
+  const request = useRef(''), form = useRef<HTMLFormElement>(null), sent = useRef<string | null>(null);
   useEffect(() => { request.current = newId(); }, []);
   const set = (n: string, v: string) => {
     setDirty(true); setErrors((e) => ({ ...e, [n]: '' })); if (n === 'paid') setTouched(true);
@@ -51,45 +54,52 @@ export function ItemsForm({ kind, preset }: { kind: 'sale' | 'purchase'; preset:
     const { p, errors: bad } = collect(list, d);
     if (!items.length) bad.items = 'Add at least one item';
     for (const i of items) {
-      if (!toQty(i.qty)) bad.items = 'Every item needs a quantity'; else if (toPaisa(i.price) === null || (!sale && !toPaisa(i.price))) bad.items = `Every item needs a ${sale ? 'price' : 'cost'}`; else if (!i.product && (!sale || !i.text.trim())) bad.items = 'Say what each item is';
+      if (!toQty(i.qty)) bad.items = sale ? 'Enter how many you sold' : 'Enter how many you bought'; else if (toPaisa(i.price) === null || (!sale && !toPaisa(i.price))) bad.items = `Enter the ${sale ? 'price' : 'cost'} of each one`; else if ((!i.product || i.product === NEW) && !i.text.trim()) bad.items = i.product ? 'Enter the name of the new product' : 'Say what each item is'; else if (toPaisa(i.sells) === null) bad.items = 'Enter an amount like 1250 or 1250.50';
     }
     if (paid > total) bad.paid = `That is more than the total, ${money(total)}`;
     setErrors(bad); if (Object.keys(bad).length) return focusError(form.current, bad);
-    const body: Payload = { ...p, paid, money: d.money, due_date: owes ? d.due_date : '', items: items.map((i) => ({ product_id: i.product || null, description: i.product ? '' : i.text, qty: String(toQty(i.qty)), [sale ? 'price' : 'cost']: toPaisa(i.price) })) };
+    const body: Payload = { ...p, paid, money: d.money, due_date: owes ? d.due_date : '', items: items.map((i) => ({ ...(i.product === NEW ? { name: i.text.trim(), unit: i.unit.trim(), sale_price: toPaisa(i.sells) } : { product_id: i.product || null, description: i.product ? '' : i.text }), qty: String(toQty(i.qty)), [sale ? 'price' : 'cost']: toPaisa(i.price) })) };
     setBusy(true);
     try {
+      if (receipt) body.receipt = sent.current ??= await uploadReceipt(receipt);
       const r = await save<{ invoice_id?: number }>(kind, body, request.current);
-      setDirty(false); toast(sale ? 'Sale saved' : 'Stock added');
+      setDirty(false); toast(sale ? 'Sale saved' : 'Purchase saved, stock added');
       if (r.invoice_id) { warm('invoice', { id: r.invoice_id }); go(`/invoice?id=${r.invoice_id}`); } else hide();
     } catch (e) { toast(problem(e), true); setBusy(false); }
   };
   const box = (f: Field) => <FieldBox f={f} d={d} set={set} error={errors[f.n]} />;
   return (
-    <Panel wide title={sale ? 'New sale' : 'Buy stock'} close={() => leave()} back={preset.back && (() => leave(preset.back!))}>
+    <Panel wide title={sale ? 'New sale' : 'Buy products'} close={() => leave()} back={preset.back && (() => leave(preset.back!))}>
       <form ref={form} noValidate onSubmit={(e) => { e.preventDefault(); submit(); }}>
+        {!preset.back && !preset.product && switchFor(kind)}
         {box(fields.business)}
         {d.business_id && <>
-          <fieldset className="mb-5" data-field="items"><legend className="mb-1.5 font-medium">Items</legend>
-            {!sale && !goods.length ? <Empty icon={PackagePlus} action={<button type="button" className="btn btn-primary" onClick={() => leave(() => editProduct(null, () => show(<ItemsForm kind={kind} preset={{ ...preset, business: Number(d.business_id) }} />), Number(d.business_id)))}>Add product</button>}>This business has no product yet.</Empty> : items.map((i, at) => {
-              const p = goods.find((g) => String(g.id) === i.product), short = sale && p && !s.settings.allow_negative_stock && (taken.get(i.product) || 0) > p.qty;
+          <fieldset className="mb-5" data-field="items"><legend className="mb-1.5 font-medium">{sale ? 'What you sold' : 'What you bought'}</legend>
+            {items.map((i, at) => {
+              const p = goods.find((g) => String(g.id) === i.product), short = sale && p && !s.settings.allow_negative_stock && (taken.get(i.product) || 0) > p.qty, fresh = i.product === NEW, unit = p?.unit || (fresh ? i.unit.trim() : '') || 'pcs', many = toQty(i.qty) || 0;
+              const small = 'text-sm text-mute', inner = 'input mt-0.5 text-ink';
               return (
                 <div key={i.key} className="mb-2.5 rounded-2xl bg-fill p-3.5">
-                  <select aria-label={`Item ${at + 1}`} className="input border-line!" value={i.product} onChange={(e) => { const g = goods.find((x) => String(x.id) === e.target.value); edit(i.key, { product: e.target.value, price: g ? lined(sale ? g.sale_price : g.cost) : '' }); }}>
-                    {goods.map((g) => <option key={g.id} value={g.id}>{g.name} ({showQty(g.qty)} {g.unit} in stock)</option>)}{sale && <option value="">Other item or service</option>}
-                  </select>
-                  {!i.product && <input aria-label="What is it" placeholder="What is it" className="input mt-2 border-line!" value={i.text} onChange={(e) => edit(i.key, { text: e.target.value })} />}
-                  <div className="mt-2.5 grid grid-cols-[84px_1fr_auto] items-end gap-2.5 xs:grid-cols-[92px_1fr_110px_42px]">
-                    <label className="text-sm text-mute">Quantity<input inputMode="decimal" className="input mt-0.5 border-line! text-ink" value={i.qty} onChange={(e) => edit(i.key, { qty: e.target.value })} onFocus={(e) => e.target.select()} /></label>
-                    <label className="text-sm text-mute">{sale ? 'Price each' : 'Cost each'}<span className="mt-0.5 block text-ink"><MoneyInput value={i.price} onChange={(v) => edit(i.key, { price: v })} /></span></label>
-                    <span className="num grid min-h-[46px] items-center text-right font-semibold max-xs:order-3 max-xs:col-span-3 max-xs:min-h-0">{money(amounts[at])}</span>
-                    <button type="button" className="btn btn-ghost btn-icon" aria-label={`Remove item ${at + 1}`} onClick={() => { setDirty(true); setItems((l) => l.filter((x) => x.key !== i.key)); }}><Trash2 size={18} aria-hidden /></button>
+                  <div className="flex gap-2">
+                    <select aria-label={`Item ${at + 1}`} className="input min-w-0 flex-1" value={i.product} onChange={(e) => { const g = goods.find((x) => String(x.id) === e.target.value); edit(i.key, { product: e.target.value, price: g ? lined(sale ? g.sale_price : g.cost) : '' }); }}>
+                      {goods.map((g) => <option key={g.id} value={g.id}>{g.name} ({showQty(g.qty)} {g.unit} in stock)</option>)}{sale ? <option value="">Other item or service</option> : <option value={NEW}>New product</option>}
+                    </select>
+                    {items.length > 1 && <button type="button" className="btn btn-ghost btn-icon self-center" aria-label={`Remove item ${at + 1}`} onClick={() => { setDirty(true); setItems((l) => l.filter((x) => x.key !== i.key)); }}><Trash2 size={18} aria-hidden /></button>}
                   </div>
+                  {!i.product && <input aria-label="What is it" placeholder="What is it" className="input mt-2" value={i.text} onChange={(e) => edit(i.key, { text: e.target.value })} />}
+                  {fresh && <label className={cx(small, 'mt-2.5 block')}>Name of the new product<input className={inner} autoComplete="off" value={i.text} onChange={(e) => edit(i.key, { text: e.target.value })} /></label>}
+                  <div className="mt-2.5 grid grid-cols-2 gap-2.5">
+                    <label className={small}>How many ({unit})<input inputMode="decimal" autoComplete="off" className={inner} value={i.qty} onChange={(e) => edit(i.key, { qty: e.target.value })} onFocus={(e) => e.target.select()} /></label>
+                    <label className={small}>{sale ? 'Price each' : 'Cost each'}<span className="mt-0.5 block text-ink"><MoneyInput value={i.price} onChange={(v) => edit(i.key, { price: v })} /></span></label>
+                    {fresh && <><label className={small}>Counted in<input className={inner} autoComplete="off" value={i.unit} onChange={(e) => edit(i.key, { unit: e.target.value })} /></label><label className={small}>You sell it for (optional)<span className="mt-0.5 block text-ink"><MoneyInput value={i.sells} onChange={(v) => edit(i.key, { sells: v })} /></span></label></>}
+                  </div>
+                  {amounts[at] > 0 && <p className="mt-2.5 flex items-baseline justify-between gap-3"><span className="num text-sm text-mute">{showQty(many)} {unit} at {money(toPaisa(i.price) || 0)}</span><strong className="num font-semibold">{money(amounts[at])}</strong></p>}
                   {short && <p className="mt-2 text-sm font-medium text-bad">Only {showQty(p.qty)} {p.unit} in stock.</p>}
                   {sale && p && p.cost > 0 && (toPaisa(i.price) || 0) > 0 && (toPaisa(i.price) || 0) < p.cost && <p className="mt-2 text-sm font-medium text-warn">Below its cost of {money(p.cost)}.</p>}
                 </div>
               );
             })}
-            {(sale || goods.length > 0) && <button type="button" className="btn w-full" onClick={() => { setDirty(true); setItems((l) => [...l, blank(d.business_id)]); }}><Plus size={18} aria-hidden />Add another item</button>}
+            <button type="button" className="btn w-full" onClick={() => { setDirty(true); setItems((l) => [...l, blank(d.business_id)]); }}><Plus size={18} aria-hidden />Add another product</button>
             {errors.items && <p role="alert" className="mt-1.5 text-sm font-medium text-bad">{errors.items}</p>}
           </fieldset>
           <div className="grid grid-cols-2 gap-x-3.5">{sale ? <>{box(fields.discount)}{box(fields.delivery)}</> : box(fields.extra)}</div>
@@ -105,7 +115,9 @@ export function ItemsForm({ kind, preset }: { kind: 'sale' | 'purchase'; preset:
           {paid > 0 && box(fields.money)}
           {box({ ...fields.party, label: owes ? fields.party.label : `${fields.party.label} (optional)` })}
           {owes > 0 && box(fields.due)}
-          {box(fields.day)}{box(fields.note)}
+          {box(fields.day)}
+          {!sale && <div className="mb-5"><span className="mb-1.5 block leading-tight font-medium">Receipt photo (optional)</span><ReceiptBox value={receipt} onChange={(r) => { sent.current = null; setReceipt(r); setDirty(true); }} /></div>}
+          {box(fields.note)}
         </>}
         <SaveBar busy={busy}>{sale ? 'Save sale' : 'Save purchase'}{total > 0 && <span className="num">{money(total)}</span>}</SaveBar>
       </form>

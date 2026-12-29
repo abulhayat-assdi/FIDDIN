@@ -34,6 +34,18 @@ export function spending(s: Snapshot, scope: Scope, month: string) {
   for (const [ym, b, a, n] of s.months) if (ym === month && acc.get(a)?.type === 'Expense' && (scope === null || b === scope)) sum.set(a, (sum.get(a) || 0) + n);
   return [...sum].filter((x) => x[1] > 0).map(([id, amount]) => ({ id, name: acc.get(id)!.name, amount })).sort((a, b) => b.amount - a.amount);
 }
+export type SubMonth = { month: string; users: number; amount: number; businesses: number[]; plans: { plan: string; users: number; amount: number }[] };
+/** Subscription income by month, newest first. */
+export function subscriptionMonths(s: Snapshot, scope: Scope): SubMonth[] {
+  const out = new Map<string, SubMonth>();
+  for (const x of s.subscriptions) {
+    if (scope !== null && x.business_id !== scope) continue;
+    const m = out.get(x.month) || { month: x.month, users: 0, amount: 0, businesses: [], plans: [] };
+    m.users += x.users; m.amount += x.amount; m.plans.push(x); if (!m.businesses.includes(x.business_id)) m.businesses.push(x.business_id);
+    out.set(x.month, m);
+  }
+  return [...out.values()].sort((a, b) => (a.month < b.month ? 1 : -1));
+}
 export const duesOf = (s: Snapshot, scope: Scope, account: 1100 | 2000): Due[] =>
   s.dues.filter((d) => d.account_id === account && inScope(scope)(d)).sort((a, b) => b.overdue - a.overdue || b.amount - a.amount);
 export const isLow = (p: { active: boolean; reorder_level: number; qty: number }) => p.active && p.reorder_level > 0 && p.qty <= p.reorder_level;

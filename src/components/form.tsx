@@ -2,12 +2,13 @@
 // One form engine for every entry and edit screen: fields are described as data, money is typed as text
 // and leaves as exact paisa, and one request id per form makes a double tap harmless.
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { CircleAlert, Paperclip, Plus } from 'lucide-react';
+import { CircleAlert, Plus } from 'lucide-react';
 import { newId, problem, save, toast, useSnap } from '@/lib/store';
-import { uploadReceipt } from '@/lib/api';
+import { uploadReceipt, type Receipt } from '@/lib/api';
 import { group, shiftDay, style, toPaisa, toQty } from '@/lib/format';
 import type { Payload } from '@/lib/types';
 import { cx, Panel, Spin, useColour } from './ui';
+import { ReceiptBox } from './receipt';
 import { hide, leave, setDirty } from './panels';
 import { SWATCHES } from '@/lib/colour';
 
@@ -74,9 +75,9 @@ function PartyInput({ id, value, onChange, invalid }: { id: string; value: strin
   );
 }
 
-export function FieldBox({ f, d, set, error, file, setFile }: { f: Field; d: Values; set: (n: string, v: string) => void; error?: string; file?: File | null; setFile?: (f: File | null) => void }) {
+export function FieldBox({ f, d, set, error, file, setFile }: { f: Field; d: Values; set: (n: string, v: string) => void; error?: string; file?: Receipt | null; setFile?: (f: Receipt | null) => void }) {
   const id = useId(), { today } = useSnap(), v = d[f.n] ?? '', on = (x: string) => set(f.n, x);
-  const hint = typeof f.hint === 'function' ? f.hint(d, set) : f.hint, inline = f.type === 'chips' || f.type === 'colour';
+  const hint = typeof f.hint === 'function' ? f.hint(d, set) : f.hint, inline = f.type === 'chips' || f.type === 'colour' || f.type === 'file';
   let box: ReactNode;
   const base = { id, value: v, 'aria-invalid': error ? true : undefined, className: 'input', 'data-focus': f.focus || undefined, onChange: (e: { target: { value: string } }) => on(e.target.value) } as const;
   switch (f.type) {
@@ -90,7 +91,7 @@ export function FieldBox({ f, d, set, error, file, setFile }: { f: Field; d: Val
     case 'date': box = <input {...base} type="date" />; break;
     case 'month': box = <input {...base} type="month" max={today.slice(0, 7)} />; break;
     case 'day': { const y = shiftDay(today, -1); box = <span className="flex gap-2">{([[today, 'Today'], [y, 'Yesterday']] as const).map(([k, t]) => <button key={k} type="button" aria-pressed={v === k} onClick={() => on(k)} className={cx('btn min-h-[46px] px-3', v === k && 'bg-ink! text-sheet')}>{t}</button>)}<input {...base} type="date" max={today} className="input min-w-0 flex-1" /></span>; break; }
-    case 'file': box = <label className="relative flex min-h-[56px] cursor-pointer items-center gap-3 rounded-xl bg-fill px-3.5 py-3 focus-within:outline-2 focus-within:outline-accent-text hover:bg-fill-2"><Paperclip size={18} aria-hidden className="text-mute" /><span className="truncate">{file ? file.name : 'Add a photo or PDF of the receipt'}</span><input id={id} type="file" accept="image/*,application/pdf" className="absolute inset-0 cursor-pointer opacity-0" onChange={(e) => setFile?.(e.target.files?.[0] || null)} /></label>; break;
+    case 'file': box = <ReceiptBox value={file || null} onChange={(x) => setFile?.(x)} />; break;
     case 'colour': box = <div className="flex flex-wrap items-center gap-2.5">{SWATCHES.map((c) => <button key={c} type="button" aria-pressed={v === c} aria-label={`Colour ${c}`} onClick={() => on(c)} className={cx('size-10 rounded-[13px]', v === c && 'outline-[2.5px] outline-offset-[3px] outline-ink outline-solid')} style={{ background: c }} />)}<input type="color" aria-label="Any other colour" value={v || '#006a4e'} onChange={(e) => on(e.target.value)} className="h-10 w-14 rounded-xl border border-field bg-sheet p-1" /></div>; break;
     default: box = <input {...base} type={f.type || 'text'} autoComplete="off" />;
   }
@@ -139,8 +140,8 @@ export type FormProps = {
   change?: (n: string, v: string, d: Values) => Values | void; shape?: (p: Payload, d: Values) => Payload; submit?: (p: Payload, request: string) => Promise<unknown>; after?: (result: never) => void;
 };
 export function FormPanel(props: FormProps) {
-  const { title, fields, action = '', label = 'Save', done, note, back, extraLabel = 'Add a note or receipt' } = props;
-  const { today } = useSnap(), [d, setD] = useState(() => starting(fields, today)), [errors, setErrors] = useState<Values>({}), [busy, setBusy] = useState(false), [more, setMore] = useState(() => fields.some((f) => f.extra && f.value)), [file, setFile] = useState<File | null>(null);
+  const { title, fields, action = '', label = 'Save', done, note, back, extraLabel = 'Add a note' } = props;
+  const { today } = useSnap(), [d, setD] = useState(() => starting(fields, today)), [errors, setErrors] = useState<Values>({}), [busy, setBusy] = useState(false), [more, setMore] = useState(() => fields.some((f) => f.extra && f.value)), [file, setFile] = useState<Receipt | null>(null);
   const request = useRef(''), form = useRef<HTMLFormElement>(null), sent = useRef<string | null>(null);
   useEffect(() => { request.current = newId(); }, []);
   const set = (n: string, v: string) => { setDirty(true); setErrors((e) => (e[n] ? { ...e, [n]: '' } : e)); setD((old) => { const next = { ...old, [n]: v }; return { ...next, ...(props.change?.(n, v, next) || {}) }; }); };
@@ -165,7 +166,7 @@ export function FormPanel(props: FormProps) {
   return (
     <Panel title={title} close={() => leave()} back={back && (() => leave(back))}>
       <form ref={form} noValidate onSubmit={(e) => { e.preventDefault(); submit(); }}>
-        {note && <div className="mb-5 text-mute">{note}</div>}
+        {note && <div className="mb-5 text-mute has-[[role=group]]:mb-0">{note}</div>}
         {grid(shown.filter((f) => !f.extra))}
         {extras.length > 0 && !more && <button type="button" className="mb-4 flex min-h-[42px] items-center gap-2 font-medium text-accent-text" onClick={() => setMore(true)}><Plus size={18} aria-hidden />{extraLabel}</button>}
         {more && grid(extras)}

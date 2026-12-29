@@ -205,3 +205,37 @@ test('records: filters, paging, details', async () => {
   assert.equal((await db.read(H, 'invoices', { state: 'void' })).length, 1); assert.ok((await db.read(H, 'statement', { party_id: party('Rahim') })).length === 0);
   const log = await db.read(H, 'activity'); assert.equal(log.length, 60); assert.equal(log[0].who, 'HAYAT');
 });
+
+test('no UPDATE or DELETE without a WHERE: Supabase refuses those when they come through its API', async () => {
+  const bad = [];
+  for (const { proname, prosrc } of await db.q(`select proname, prosrc from pg_proc p join pg_namespace n on n.oid = p.pronamespace where nspname in ('books', 'public')`)) {
+    const code = prosrc.replace(/--[^\n]*/g, '').replace(/'(?:[^']|'')*'/g, "''");
+    for (const part of code.split(';')) { const m = /\b(update\s+(?!set\b)[a-z_.]+(\s+[a-z]+)?\s+set|delete\s+from)\b[\s\S]*/i.exec(part); if (m && !/\bwhere\b/i.test(m[0])) bad.push(`${proname}: ${m[0].slice(0, 80)}`); }
+  }
+  assert.deepEqual(bad, []);
+});
+
+test('subscriptions: users times price, by month and plan, void', async () => {
+  const cash = bal(1020, 2), sub = (p) => w('subscription', { day: '2026-12-10', business_id: 2, money: 1020, month: '2026-12', ...p });
+  const one = await sub({ items: [{ plan: 'Basic', users: '42', price: P(500) }, { plan: 'Pro', users: '3', price: 125050 }] });
+  assert.equal(bal(1020, 2) - cash, 42 * P(500) + 3 * 125050); assert.equal(-bal(4050), 42 * P(500) + 3 * 125050);
+  const row = snap.recent.find((r) => r.id === one.txn_id); assert.deepEqual([row.kind, row.parts], ['subscription', ['45 users, December 2026', 'bKash']]);
+  const again = await sub({ items: [{ plan: 'Basic', users: '8', price: P(450) }], party_name: 'Rahim Store' });
+  const basic = () => snap.subscriptions.find((x) => x.month === '2026-12' && x.business_id === 2 && x.plan === 'Basic');
+  assert.deepEqual([basic().users, basic().amount], [50, 42 * P(500) + 8 * P(450)]);
+  assert.deepEqual((await db.read(H, 'record', { id: again.txn_id })).plans, [{ month: '2026-12', plan: 'Basic', users: 8, price: P(450), amount: 8 * P(450) }]);
+  await w('void', { txn_id: String(again.txn_id) }); assert.equal(basic().users, 42);
+  await no(sub({ items: [{ users: '0', price: 100 }] }), /how many users/); await no(sub({ items: [{ users: '2.5', price: 100 }] }), /how many users/); await no(sub({ items: [{ users: '3', price: 0 }] }), /What each user pays/);
+  await no(sub({ month: '', items: [{ users: '3', price: 100 }] }), /Choose the month/); await no(sub({ items: [] }), /at least one/);
+  await no(db.q('update books.subscriptions set users = 1 where true'), /cannot be changed/);
+  const ag = snap.businesses.find((b) => b.id === 2); await w('business_save', { ...ag, subscriptions: 'true' }); assert.equal(snap.businesses.find((b) => b.id === 2).subscriptions, true);
+  await w('business_save', { id: 2, name: ag.name, code: ag.code, color: ag.color }); assert.equal(snap.businesses.find((b) => b.id === 2).subscriptions, true);
+});
+
+test('a purchase can name a new product, and the entry lists its items', async () => {
+  const n = snap.products.length, buy = (items) => w('purchase', { day: '2026-12-10', business_id: 3, money: 1000, paid: 0, party_name: 'Karim Traders', items });
+  const r = await buy([{ name: 'Tea cup', unit: 'box', sale_price: P(120), qty: '10', cost: P(70) }, { name: 'tea CUP', qty: '5', cost: P(80) }]);
+  assert.equal(snap.products.length, n + 1); const g = good('Tea cup'); assert.deepEqual([g.business_id, g.unit, g.sale_price, g.qty, g.value], [3, 'box', P(120), 15, P(1100)]);
+  assert.deepEqual((await db.read(H, 'record', { id: r.txn_id })).items, [{ name: 'Tea cup', unit: 'box', qty: 10, value: P(700) }, { name: 'Tea cup', unit: 'box', qty: 5, value: P(400) }]);
+  await no(buy([{ qty: '1', cost: 100 }]), /Choose a product/); await no(buy([{ name: 'Bad one', qty: '1', cost: 0 }]), /Cost/); assert.equal(good('Bad one'), undefined);
+});

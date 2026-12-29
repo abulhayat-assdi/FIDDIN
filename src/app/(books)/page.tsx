@@ -1,10 +1,10 @@
 'use client';
 import Link from 'next/link';
 import { useMemo, useState, useSyncExternalStore } from 'react';
-import { Check, ChevronLeft, ChevronRight, CircleAlert, Download, Ellipsis, Landmark, List, Package } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, CircleAlert, Download, Ellipsis, Landmark, List, Package, PackageOpen } from 'lucide-react';
 import { setScope, useScope, useSnap } from '@/lib/store';
-import { alerts, balanceOf, cashOf, duesOf, inScope, isLow, moneyIn, monthly, ownersNow, spending, type Alert } from '@/lib/derive';
-import { longMonth, money, MONTHS, niceDay } from '@/lib/format';
+import { alerts, balanceOf, cashOf, duesOf, inScope, isLow, moneyIn, monthly, ownersNow, spending, subscriptionMonths, type Alert } from '@/lib/derive';
+import { longMonth, money, MONTHS, niceDay, qty } from '@/lib/format';
 import { pair, shade } from '@/lib/colour';
 import { cx, Empty, Head, Mark, Meter, PHONE, Roll, Row, Seg, Tile, useColour } from '@/components/ui';
 import { FlowChart } from '@/components/chart';
@@ -27,6 +27,10 @@ export default function Home() {
   const owe = duesOf(s, scope, 1100), pay = duesOf(s, scope, 2000), sum = (l: { amount: number }[]) => l.reduce((t, d) => t + d.amount, 0), late = (l: { overdue: number }[]) => l.reduce((t, d) => t + d.overdue, 0);
   const goods = s.products.filter(inScope(scope)), low = goods.filter(isLow).length, need = alerts(s, scope).slice(0, 8), recent = s.recent.filter((e) => scope === null || e.businesses.includes(scope)).slice(0, 7);
   const spent = spending(s, scope, now.month), name = longMonth(now.month).split(' ')[0], live = s.businesses.filter((b) => b.active);
+  const subs = subscriptionMonths(s, scope)[0], software = live.filter((b) => b.subscriptions), only = scope !== null && software.some((b) => b.id === scope);
+  // What a business needs most comes first: users for a software, products for a shop.
+  const quick: [string, string][] = only ? [['subscription', 'Subscription'], ['expense', 'Expense'], ['income', 'Income'], ['sale', 'New sale'], ['receive_due', 'Due received'], ['pay_due', 'Pay supplier'], ['transfer', 'Move money'], ['', 'More']]
+    : [['sale', 'New sale'], ['expense', 'Expense'], ['purchase', 'Buy products'], ['product', 'Add product'], ...(scope === null && software.length ? [['subscription', 'Subscription'] as [string, string]] : [['receive_due', 'Due received'] as [string, string]]), ['income', 'Income'], ['transfer', 'Move money'], ['', 'More']];
   const alertRow = (a: Alert, i: number) => {
     const t = a.kind === 'collect' ? [`Collect from ${a.name}`, `Was due ${niceDay(a.date)}`] : a.kind === 'pay' ? [`Pay ${a.name}`, `Was due ${niceDay(a.date)}`] : a.kind === 'stock' ? [`${a.name} is running low`, `${a.left} left`] : a.kind === 'backup' ? ['Download a backup', a.date ? `Last one ${niceDay(a.date)}` : 'None made yet'] : [`Agreement with ${a.name}`, `Ends ${niceDay(a.date)}`];
     const run = () => (a.kind === 'collect' || a.kind === 'pay' ? openEntry(a.kind === 'collect' ? 'receive_due' : 'pay_due', { pick: `${a.party_id}|${a.business_id}` }) : a.kind === 'stock' ? showProduct(a.id!) : go(a.kind === 'backup' ? '/settings?tab=books' : '/loans'));
@@ -52,7 +56,8 @@ export default function Home() {
       </div>
       <div className="min-w-0 max-lg:contents lg:border-l lg:border-line lg:pl-6 xl:pl-8">
         <section className="order-2 mb-9"><h3 className="mb-2.5 max-lg:sr-only">Make an entry</h3>
-          <div className="grid grid-cols-4 gap-1 lg:-mx-2.5 lg:grid-cols-1 xl:grid-cols-2">{([['sale', 'New sale'], ['expense', 'Expense'], ['income', 'Income'], ['purchase', 'Buy stock'], ['receive_due', 'Due received'], ['pay_due', 'Pay supplier'], ['transfer', 'Move money'], ['', 'More']] as const).map(([k, t]) => { const Icon = k ? KINDS[k].icon : Ellipsis; return <button key={t} type="button" onClick={() => (k ? openEntry(k) : openFinder())} className="flex min-h-[46px] items-center gap-2.5 rounded-xl px-2.5 text-left font-medium hover:bg-fill max-lg:flex-col max-lg:gap-1.5 max-lg:px-0.5 max-lg:py-2 max-lg:text-center max-lg:text-sm max-lg:leading-[1.15]"><i className="grid size-[50px] flex-none place-items-center rounded-[17px] bg-wash lg:size-8 lg:rounded-[10px]"><Icon className="size-[21px] lg:size-[17px]" strokeWidth={1.75} aria-hidden /></i>{t}</button>; })}</div></section>
+          <div className="grid grid-cols-4 gap-1 lg:-mx-2.5 lg:grid-cols-1 xl:grid-cols-2">{quick.map(([k, t]) => { const Icon = k === 'product' ? PackageOpen : k ? KINDS[k].icon : Ellipsis; return <button key={t} type="button" onClick={() => (k === 'product' ? editProduct(null) : k ? openEntry(k) : openFinder())} className="flex min-h-[46px] items-center gap-2.5 rounded-xl px-2.5 text-left font-medium hover:bg-fill max-lg:flex-col max-lg:gap-1.5 max-lg:px-0.5 max-lg:py-2 max-lg:text-center max-lg:text-sm max-lg:leading-[1.15]"><i className="grid size-[50px] flex-none place-items-center rounded-[17px] bg-wash lg:size-8 lg:rounded-[10px]"><Icon className="size-[21px] lg:size-[17px]" strokeWidth={1.75} aria-hidden /></i>{t}</button>; })}</div></section>
+        {subs && <section className="order-3 mb-9"><h3 className="mb-1.5">Subscriptions</h3><ul><Fact to="/subscriptions" label={longMonth(subs.month)} v={subs.amount} note={`${qty(subs.users)} ${subs.users === 1 ? 'user' : 'users'}, ${money(Math.round(subs.amount / subs.users))} each${subs.plans.length > 1 ? ' on average' : ''}`} /></ul></section>}
         <section className="order-4 mb-9"><h3 className="mb-1.5">Needs attention</h3>{need.length ? <ul>{need.map(alertRow)}</ul> : <p className="text-mute">Nothing is overdue or running low.</p>}</section>
         <section className="order-5 mb-9"><h3 className="mb-1.5">Owed and held</h3><ul><Fact to="/dues" label="Customers owe you" v={sum(owe)} note={late(owe) ? `${money(late(owe))} overdue` : ''} bad /><Fact to="/dues" label="You owe suppliers" v={sum(pay)} note={late(pay) ? `${money(late(pay))} overdue` : ''} bad /><Fact to="/products" label="Stock at cost" v={goods.reduce((t, p) => t + p.value, 0)} note={low ? `${low} running low` : ''} bad /><Fact to="/loans" label="Loans to repay" v={-balanceOf(s, scope, 2100)} />{balanceOf(s, scope, 1400) > 0 && <Fact to="/loans" label="Invested elsewhere" v={balanceOf(s, scope, 1400)} />}</ul></section>
         {scope === null && <section className="order-9 mb-9"><h3 className="mb-1.5">Owners</h3><ul>{ownersNow(s).map((o) => <Fact key={o.id} to="/owners" label={o.name} v={o.balance} note={`${o.share}% share`} />)}</ul></section>}
