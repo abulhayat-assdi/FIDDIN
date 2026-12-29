@@ -1,4 +1,6 @@
 # Plain static files: no functions, so ordinary use costs only a little bandwidth.
+# On the free plan Netlify builds a private repository only when the newest commit on main was made by a member of the
+# Netlify team. So changes reach main through a pull request that an owner merges on GitHub with a merge commit.
 [build]
   command = "npm run build"
   publish = "out"

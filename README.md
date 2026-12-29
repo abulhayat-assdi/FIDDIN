@@ -47,6 +47,14 @@ Copy this repository, create a separate Supabase project and Netlify site, and f
 
 The site can already be added to a phone's home screen and opens without a connection. For an APK, wrap the live address as a Trusted Web Activity (for example with Bubblewrap), sign it, and add `ANDROID_PACKAGE` and `ANDROID_CERT` (the signing certificate's SHA-256 fingerprint) to Netlify's variables. The next build publishes the file that lets the app open full screen. Keep the signing key out of the repository.
 
+## Putting a new version online
+
+1. Push the change to a branch and open a pull request.
+2. An owner opens it on GitHub and presses **Merge pull request**, then **Confirm merge**. Keep the choice "Create a merge commit": the newest commit on `main` is then the owner's.
+3. Netlify builds `main` by itself, in about a minute.
+
+Netlify's free plan refuses to build a private repository when the newest commit is by someone outside the Netlify team ("Unrecognized Git contributor"). The owner's GitHub account must be connected to their Netlify user, under User settings, Connected accounts. A change that needs a new migration goes into Supabase before the merge.
+
 ## Working on it
 
 ```bash
