@@ -67,6 +67,8 @@ Copy this repository, create a separate Supabase project and Cloudflare project,
 
 The site can already be added to a phone's home screen and opens without a connection. The APK is a small wrapper (a Trusted Web Activity) around the live address, so a new version of the site shows in it at once and the APK itself rarely changes. Its package name must stay the same for good. Sign it, and add `ANDROID_PACKAGE` and `ANDROID_CERT` (the signing certificate's SHA-256 fingerprint) to `.env.production` (both are public). The next build publishes the file that lets the app open full screen. Keep the signing key out of the repository.
 
+The wrapper is in `android/`: one small screen that hands the site to the phone's browser, with no libraries. `android/build.sh` builds it and `android/sign.sh` signs it; both say what they need. The live address is in `android/res/values/values.xml`, so a new address needs a new APK. Raise `versionCode` in `AndroidManifest.xml` for every APK you give out.
+
 ## Putting a new version online
 
 Push to `main`: Cloudflare builds and publishes it by itself, as long as the project is connected to this repository (Settings, Builds). A project made by copying the repository's public address is not connected and stays on its first version. The free plan gives 3,000 build minutes a month, one build at a time. A change that needs a new migration goes into Supabase before the push.

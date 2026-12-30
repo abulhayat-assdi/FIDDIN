@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="name">FIDDIN</string>
+  <!-- The live address. Changing it needs a new APK. -->
+  <string name="host">fiddin.info-amarghor.workers.dev</string>
+  <color name="back">#d3dedb</color>
+  <color name="icon">#006a4e</color>
+  <bool name="light">true</bool>
+  <style name="Open" parent="@android:style/Theme.Material.Light.NoActionBar">
+    <item name="android:windowBackground">@drawable/splash</item>
+    <item name="android:statusBarColor">@color/back</item>
+    <item name="android:navigationBarColor">@color/back</item>
+    <item name="android:windowLightStatusBar">@bool/light</item>
+  </style>
+</resources>

@@ -46,3 +46,10 @@ restore.sql
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# the Android signing key
+*.keystore
+*.jks
+signing.*
+*.apk
+*.idsig
