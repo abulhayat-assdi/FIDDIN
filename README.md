@@ -65,7 +65,7 @@ Copy this repository, create a separate Supabase project and Cloudflare project,
 
 ## Android app
 
-The site can already be added to a phone's home screen and opens without a connection. For an APK, wrap the live address as a Trusted Web Activity (for example with Bubblewrap), sign it, and add `ANDROID_PACKAGE` and `ANDROID_CERT` (the signing certificate's SHA-256 fingerprint) to `.env.production` (both are public). The next build publishes the file that lets the app open full screen. Keep the signing key out of the repository.
+The site can already be added to a phone's home screen and opens without a connection. The APK is a small wrapper (a Trusted Web Activity) around the live address, so a new version of the site shows in it at once and the APK itself rarely changes. Its package name must stay the same for good. Sign it, and add `ANDROID_PACKAGE` and `ANDROID_CERT` (the signing certificate's SHA-256 fingerprint) to `.env.production` (both are public). The next build publishes the file that lets the app open full screen. Keep the signing key out of the repository.
 
 ## Putting a new version online
 
