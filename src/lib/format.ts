@@ -59,7 +59,7 @@ export function clock(ts: string): string {
 
 export const KIND: Record<string, string> = {
   sale: 'Sale', purchase: 'Products bought', expense: 'Expense', income: 'Income', subscription: 'Subscription income', receive_due: 'Customer paid a due', pay_due: 'Paid a supplier', owner_add: 'Owner added money', owner_take: 'Owner took money',
-  transfer: 'Moved between accounts', business_transfer: 'Money sent to a business', salary_run: 'Salaries paid', profit_share: 'Profit shared', salary: 'Salary', salary_advance: 'Salary advance', asset_buy: 'Equipment bought', asset_sell: 'Equipment sold or gone',
+  transfer: 'Moved between accounts', business_transfer: 'Between businesses', salary_run: 'Salaries paid', profit_share: 'Profit shared', salary: 'Salary', salary_advance: 'Salary advance', asset_buy: 'Equipment bought', asset_sell: 'Equipment sold or gone',
   investment_in: 'Loan or investment received', investment_out: 'Invested elsewhere', investment_return: 'Money back from an investment', loan_repay: 'Loan repaid', investor_payout: 'Profit paid to an investor',
   opening: 'Opening balance', opening_stock: 'Opening stock', stock_adjust: 'Stock adjusted', sale_return: 'Goods returned',
 };

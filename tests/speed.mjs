@@ -28,4 +28,6 @@ await time('report, all time', () => db.read(H, 'report', {}));
 await time('costs of a month', () => db.read(H, 'expenses', { month: '2026-11' }));
 await time('purchases of a month', () => db.read(H, 'purchases', { month: '2026-11' }));
 await time('version check', () => db.read(H, 'version'));
+await time('Excel, 5,000 entries', () => db.read(H, 'sheet', {}));
+await time('Excel, months', () => db.read(H, 'sheet', { part: 'months' }));
 await db.end();

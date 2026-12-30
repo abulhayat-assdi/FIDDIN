@@ -25,7 +25,7 @@ export function ItemsForm({ kind, preset }: { kind: 'sale' | 'purchase'; preset:
     return {
       business: { ...f.business, options, value: one && options.some((o) => o.business === one) ? String(one) : '' }, party: { n: 'party_name', label: sale ? 'Customer' : 'Supplier', type: 'party' },
       discount: { n: 'discount', label: 'Discount', type: 'money', half: true }, delivery: { n: 'delivery', label: 'Delivery charge', type: 'money', half: true }, extra: { n: 'extra_cost', label: 'Transport or other cost on this stock', type: 'money' },
-      paid: { n: 'paid', label: 'Paid now', type: 'amount' }, money: { ...f.money, label: sale ? 'Received in' : 'Paid from' }, due: { n: 'due_date', label: 'The rest is due on', type: 'date' }, day: f.day, note: { ...f.note, extra: false, label: 'Note (optional)' },
+      paid: { n: 'paid', label: 'Paid now', type: 'amount' }, money: { ...f.money, label: 'Method' }, due: { n: 'due_date', label: 'The rest is due on', type: 'date' }, day: f.day, note: { ...f.note, extra: false, label: 'Note (optional)' },
     };
   });
   const [d, setD] = useState<Values>(() => starting(Object.values(fields), s.today)), [errors, setErrors] = useState<Values>({}), [busy, setBusy] = useState(false), [touched, setTouched] = useState(false), [receipt, setReceipt] = useState<Receipt | null>(null);
@@ -156,7 +156,7 @@ export function ReturnForm({ v }: { v: Invoice }) {
           <input aria-label={`How many of ${l.description} came back`} inputMode="decimal" placeholder="0" className="input w-20 text-right" value={back[l.line_no] || ''} onChange={(e) => { setDirty(true); setError(''); setBack((b) => ({ ...b, [l.line_no]: e.target.value })); }} /></div>)}
         {error && <p role="alert" className="mt-2 text-sm font-medium text-bad">{error}</p>}
         <dl className="my-5 grid grid-cols-[1fr_auto] gap-y-1.5 rounded-2xl bg-wash px-5 py-4"><dt>Worth</dt><dd className="num text-right font-semibold">{money(worth)}</dd><dt className="text-mute">Off what they owe</dt><dd className="num text-right">{money(worth - refund)}</dd><dt className="text-mute">Paid back</dt><dd className="num text-right">{money(refund)}</dd></dl>
-        {refund > 0 && <FieldBox f={{ ...f.money, label: 'Paid back from' }} d={d} set={set} />}
+        {refund > 0 && <FieldBox f={{ ...f.money, label: 'Paid back by' }} d={d} set={set} />}
         <FieldBox f={f.day} d={d} set={set} /><FieldBox f={{ ...f.note, label: 'Note (optional)' }} d={d} set={set} />
         <SaveBar busy={busy}>Save return</SaveBar>
       </form>

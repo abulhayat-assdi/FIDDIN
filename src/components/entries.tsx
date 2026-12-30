@@ -1,8 +1,8 @@
 'use client';
 // Every kind of money entry, described as fields.
-import { ArrowDownLeft, ArrowUpRight, ArrowLeftRight, Banknote, HandCoins, Landmark, Laptop, PackagePlus, Repeat, Send, ShoppingCart, Users, Wallet, type LucideIcon } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, Banknote, HandCoins, Landmark, Laptop, PackagePlus, Repeat, Send, ShoppingCart, Users, Wallet, type LucideIcon } from 'lucide-react';
 import { getSnap, useScope } from '@/lib/store';
-import { balanceOf, headOffice, loansIn, sharesIn } from '@/lib/derive';
+import { cashOf, headOffice, loansIn, sharesIn } from '@/lib/derive';
 import { money, plain, toPaisa, group } from '@/lib/format';
 import type { Snapshot } from '@/lib/types';
 import { Empty, Panel, Seg } from './ui';
@@ -15,11 +15,9 @@ import { editStaff } from './editors';
 export type Preset = { back?: () => void; pick?: string; owner?: number; staff?: number; what?: string; business?: number; product?: number; to?: number; amount?: number; month?: string };
 export const lined = (v: number) => { const [w, r] = plain(v).split('.'); return w ? group(w) + (r ? '.' + r : '') : ''; };
 export const businessOptions = (s: Snapshot): Option[] => s.businesses.filter((b) => b.active).map((b) => ({ v: String(b.id), t: b.name, business: b.id }));
-/** The account used last, so the usual one is already chosen. */
+/** How the last entry was paid, so the usual way is already chosen. It is only a label: the money in hand of a business is one sum. */
 const lastUsed = (s: Snapshot) => { try { const v = localStorage.getItem('account') || ''; return s.accounts.some((a) => String(a.id) === v && a.kind === 'money' && a.active) ? v : undefined; } catch { return undefined; } };
 export const remember = (p: Record<string, unknown>) => { const v = [p.money, p.paid_by, p.from].find((x) => typeof x === 'string' && /^\d+$/.test(x)); try { if (v) localStorage.setItem('account', String(v)); } catch {} };
-/** The account of a business with the most money in it. */
-const fullest = (s: Snapshot, business: number | null) => { const l = s.accounts.filter((a) => a.kind === 'money' && a.active).map((a) => [balanceOf(s, business, a.id), a.id]).sort((a, b) => b[0] - a[0]); return l[0]?.[0] > 0 ? String(l[0][1]) : lastUsed(s); };
 const moneyOptions = (s: Snapshot): Option[] => s.accounts.filter((a) => a.kind === 'money' && a.active).map((a) => ({ v: String(a.id), t: a.name }));
 /** Categories, the ones this business really uses first. */
 const categories = (s: Snapshot, type: string, scope: number | null = null): Option[] => {
@@ -30,13 +28,12 @@ const nameOf = (s: Snapshot, id: number) => s.parties.find((p) => p.id === id)?.
 const businessOf = (s: Snapshot, id: number) => s.businesses.find((b) => b.id === id)?.name || '';
 const CHANNELS = ['Facebook', 'Instagram', 'TikTok', 'YouTube', 'Google', 'Influencer', 'Offline', 'Other'];
 
-/** Says so when a payment is more than the account holds, without stopping it. */
-function afterwards(d: Values, account: string, business: string): string | undefined {
-  const s = getSnap(), a = Number(d[account]), b = Number(d[business]), amt = toPaisa(d.amount || '') || 0;
-  if (!a || !b || !amt || !s.accounts.some((x) => x.id === a && x.kind === 'money')) return;
-  const have = balanceOf(s, b, a);
-  return have < amt ? `${s.accounts.find((x) => x.id === a)!.name} of ${businessOf(s, b)} holds only ${money(have)} in the books.` : undefined;
+/** Says so when a payment is more than the business has, without stopping it. */
+export function tooMuch(business: number, amount: number): string | undefined {
+  const s = getSnap(), have = business ? cashOf(s, business) : 0;
+  return business && amount && have < amount ? `${businessOf(s, business)} has only ${money(have)} in the books.` : undefined;
 }
+const afterwards = (d: Values, how: string) => (/^\d+$/.test(d[how] || '') ? tooMuch(Number(d.business_id), toPaisa(d.amount || '') || 0) : undefined);
 
 type Kind = { title: string; icon: LucideIcon; group: string; extraLabel?: string; build: (s: Snapshot, p: Preset, scope: number | null) => Field[]; pick?: 'dues' | 'positions'; account?: number; none?: string };
 export function base(s: Snapshot, scope: number | null) {
@@ -46,13 +43,13 @@ export function base(s: Snapshot, scope: number | null) {
     amount: { n: 'amount', label: 'Amount', type: 'amount', required: true, focus: true } as Field,
     day: { n: 'day', label: 'Date', type: 'day', required: true } as Field,
     business: { n: 'business_id', label: 'Business', type: 'chips', options, value: business ? String(business) : '', required: true, need: 'Choose the business' } as Field,
-    money: { n: 'money', label: 'Account', type: 'chips', options: moneyOptions(s), value: lastUsed(s) } as Field,
+    money: { n: 'money', label: 'Method', type: 'chips', options: moneyOptions(s), value: lastUsed(s) } as Field,
     note: { n: 'note', label: 'Note', type: 'long', extra: true } as Field,
     receipt: { n: 'receipt', label: 'Receipt photo (optional)', type: 'file' } as Field,
   };
 }
 function paidBy(s: Snapshot, more: Option[] = []): Field {
-  return { n: 'paid_by', label: 'Paid by', type: 'chips', value: lastUsed(s), options: (d) => [...moneyOptions(s), { v: 'credit', t: 'Pay later' }, ...ownersFor(s, Number(d.business_id)).map((o) => ({ v: `owner:${o.id}`, t: `${o.name} paid` })), ...more], hint: (d) => afterwards(d, 'paid_by', 'business_id') };
+  return { n: 'paid_by', label: 'Paid by', type: 'chips', value: lastUsed(s), options: (d) => [...moneyOptions(s), { v: 'credit', t: 'Pay later' }, ...ownersFor(s, Number(d.business_id)).map((o) => ({ v: `owner:${o.id}`, t: `${o.name} paid` })), ...more], hint: (d) => afterwards(d, 'paid_by') };
 }
 const later = (d: Values) => d.paid_by === 'credit';
 const pickField = (label: string, options: Option[], value?: string): Field => ({ n: 'pick', label, type: options.length > 4 ? 'select' : 'chips', options, value: value || options[0]?.v, required: true });
@@ -77,9 +74,8 @@ export const KINDS: Record<string, Kind> = {
   receive_due: { title: 'Customer paid a due', icon: HandCoins, group: 'Dues and owners', pick: 'dues', account: 1100, none: 'No customer owes you money right now.', build: (s, p, scope) => { const f = base(s, scope); return [pickField('Who paid', standing(s, 1100, scope), p.pick), { ...f.amount, hint: allOfIt(s, 1100, 'amount') }, f.money, f.day, f.note]; } },
   pay_due: { title: 'Pay a supplier', icon: Banknote, group: 'Dues and owners', pick: 'dues', account: 2000, none: 'You have no supplier dues right now.', build: (s, p, scope) => { const f = base(s, scope); return [pickField('Whom you paid', standing(s, 2000, scope), p.pick), { ...f.amount, hint: allOfIt(s, 2000, 'amount') }, f.money, f.day, f.note, f.receipt]; } },
   owner_add: { title: 'Owner added money', icon: ArrowDownLeft, group: 'Dues and owners', build: (s, p, scope) => { const f = base(s, scope); return [f.amount, ownerField(s, p.owner), f.business, f.money, f.day, f.note]; } },
-  owner_take: { title: 'Owner took money', icon: ArrowUpRight, group: 'Dues and owners', build: (s, p, scope) => { const f = base(s, scope); return [f.amount, ownerField(s, p.owner), f.business, { ...f.money, hint: (d) => afterwards(d, 'money', 'business_id') }, f.day, f.note]; } },
-  transfer: { title: 'Move between accounts', icon: ArrowLeftRight, group: 'Move money', build: (s, _, scope) => { const f = base(s, scope), m = moneyOptions(s); return [f.amount, f.business, { n: 'from', label: 'From', type: 'chips', options: m, hint: (d) => afterwards(d, 'from', 'business_id') }, { n: 'to', label: 'To', type: 'chips', options: m, value: (m[1] || m[0])?.v }, { n: 'fee', label: 'Charge, like a cash-out fee (optional)', type: 'money' }, f.day, f.note]; } },
-  business_transfer: { title: 'Send money to a business', icon: Send, group: 'Move money', build: (s, p, scope) => { const f = base(s, null), m = moneyOptions(s), b = businessOptions(s), ho = headOffice(s), from = p.business ?? (p.to && p.to !== ho ? ho : scope ?? ho), to = p.to ?? (from !== headOffice(s) ? headOffice(s) : null); return [{ ...f.amount, value: lined(p.amount || 0) }, { ...f.business, label: 'From', value: from ? String(from) : '' }, { n: 'from', label: 'Out of', type: 'chips', options: m, value: fullest(s, from), hint: (d) => afterwards(d, 'from', 'business_id') }, { n: 'to_business_id', label: 'To', type: 'chips', options: (d) => b.filter((o) => o.v !== d.business_id), value: to ? String(to) : '', required: true, need: 'Choose the business that gets it' }, { n: 'to', label: 'Into', type: 'chips', options: m, value: lastUsed(s) }, f.day, f.note]; } },
+  owner_take: { title: 'Owner took money', icon: ArrowUpRight, group: 'Dues and owners', build: (s, p, scope) => { const f = base(s, scope); return [f.amount, ownerField(s, p.owner), f.business, { ...f.money, hint: (d) => afterwards(d, 'money') }, f.day, f.note]; } },
+  business_transfer: { title: 'Send money to a business', icon: Send, group: 'Dues and owners', build: (s, p, scope) => { const f = base(s, null), b = businessOptions(s), ho = headOffice(s), from = p.business ?? (p.to && p.to !== ho ? ho : scope ?? ho), to = p.to ?? (from !== ho ? ho : null); return [{ ...f.amount, value: lined(p.amount || 0) }, { ...f.business, label: 'From', value: from ? String(from) : '', hint: (d) => tooMuch(Number(d.business_id), toPaisa(d.amount || '') || 0) }, { n: 'to_business_id', label: 'To', type: 'chips', options: (d) => b.filter((o) => o.v !== d.business_id), value: to ? String(to) : '', required: true, need: 'Choose the business that gets it' }, f.money, f.day, f.note]; } },
   salary: { title: 'Pay salary', icon: Users, group: 'Staff and equipment', build: (s, p, scope) => { const f = base(s, scope), o = staffOptions(s, scope), e = s.employees.find((x) => String(x.id) === String(p.staff ?? o[0]?.v)); return [{ n: 'employee_id', label: 'Staff member', type: 'chips', options: o, value: e && String(e.id) }, { ...f.amount, label: 'Salary', value: lined(p.amount ?? e?.salary ?? 0) },
     { n: 'bonus', label: 'Bonus', type: 'money', half: true }, { n: 'advance_cut', label: 'Cut from advance', type: 'money', half: true, when: (d) => !!s.employees.find((x) => String(x.id) === d.employee_id)?.advance }, f.money, { n: 'month', label: 'Salary month', type: 'month', value: p.month || s.today.slice(0, 7) }, f.day, f.note]; } },
   salary_advance: { title: 'Salary advance', icon: Users, group: 'Staff and equipment', build: (s, p, scope) => { const f = base(s, scope); return [{ n: 'employee_id', label: 'Staff member', type: 'chips', options: staffOptions(s, scope), value: p.staff ? String(p.staff) : undefined }, f.amount, f.money, f.day, f.note]; } },
@@ -88,9 +84,9 @@ export const KINDS: Record<string, Kind> = {
   investment_in: { title: 'Loan received', icon: Landmark, group: 'Loans and investments', extraLabel: 'Add terms or a note', build: (s, _, scope) => { const f = base(s, scope); return [f.amount, { n: 'party_name', label: 'From whom', type: 'party', required: true }, ...planFields(), f.business, f.money, f.day, { n: 'end_date', label: 'Ends on (optional)', type: 'date' }, { n: 'terms', label: 'Terms', type: 'long', extra: true }, f.note, f.receipt]; } },
   loan_repay: { title: 'Repay a loan', icon: ArrowUpRight, group: 'Loans and investments', pick: 'positions', account: 2100, none: 'There is no open loan.', build: (s, p, scope) => { const f = base(s, scope); const list = standing(s, 2100, scope), month = p.month || s.today.slice(0, 7), pick = p.pick || list[0]?.v || '', plan = planned(s, pick, month); return [pickField('Loan', list, pick), { n: 'month', label: 'For which month', type: 'month', value: month }, { n: 'principal', label: 'Loan paid back', type: 'money', half: true, value: plan.principal, hint: allOfIt(s, 2100, 'principal') }, { n: 'interest', label: 'Extra charge', type: 'money', half: true, value: plan.interest }, f.money, f.day, f.note, f.receipt]; } },
   investor_payout: { title: 'Pay profit to an investor', icon: ArrowUpRight, group: 'Loans and investments', build: (s, _, scope) => { const f = base(s, scope); return [f.amount, { n: 'party_id', label: 'Investor', type: 'chips', options: s.parties.filter((p) => p.type === 'Investor').map((p) => ({ v: String(p.id), t: p.name })) }, f.business, f.money, f.day, f.note]; } },
-  investment_out: { title: 'Invest in another company', icon: Landmark, group: 'Loans and investments', extraLabel: 'Add terms or a note', build: (s, _, scope) => { const f = base(s, scope); return [f.amount, { n: 'party_name', label: 'Company or person', type: 'party', required: true }, f.business, { ...f.money, hint: (d) => afterwards(d, 'money', 'business_id') }, f.day, { n: 'end_date', label: 'Ends on (optional)', type: 'date' }, { n: 'terms', label: 'Terms', type: 'long', extra: true }, f.note, f.receipt]; } },
+  investment_out: { title: 'Invest in another company', icon: Landmark, group: 'Loans and investments', extraLabel: 'Add terms or a note', build: (s, _, scope) => { const f = base(s, scope); return [f.amount, { n: 'party_name', label: 'Company or person', type: 'party', required: true }, f.business, { ...f.money, hint: (d) => afterwards(d, 'money') }, f.day, { n: 'end_date', label: 'Ends on (optional)', type: 'date' }, { n: 'terms', label: 'Terms', type: 'long', extra: true }, f.note, f.receipt]; } },
   investment_return: { title: 'Money back from an investment', icon: ArrowDownLeft, group: 'Loans and investments', pick: 'positions', account: 1400, none: 'Nothing is invested elsewhere.', build: (s, p, scope) => { const f = base(s, scope); return [pickField('Investment', standing(s, 1400, scope), p.pick), { n: 'capital', label: 'Capital returned', type: 'money', half: true, hint: allOfIt(s, 1400, 'capital') }, { n: 'profit', label: 'Profit received', type: 'money', half: true }, f.money, f.day, f.note]; } },
-  opening: { title: 'Opening balance', icon: Wallet, group: 'Starting out', build: (s, p, scope) => { const f = base(s, scope), is = (...a: string[]) => (d: Values) => a.includes(d.what), named = is('receivable', 'payable', 'loan', 'investment'); return [f.amount, { n: 'what', label: 'What is it', type: 'chips', value: p.what || 'money', options: [['money', 'Money in an account'], ['receivable', 'A customer owes us'], ['payable', 'We owe a supplier'], ['loan', 'A loan we owe'], ['investment', 'Invested elsewhere'], ['capital', 'Owner had put in']].map(([v, t]) => ({ v, t })) },
+  opening: { title: 'Opening balance', icon: Wallet, group: 'Starting out', build: (s, p, scope) => { const f = base(s, scope), is = (...a: string[]) => (d: Values) => a.includes(d.what), named = is('receivable', 'payable', 'loan', 'investment'); return [f.amount, { n: 'what', label: 'What is it', type: 'chips', value: p.what || 'money', options: [['money', 'Money in hand'], ['receivable', 'A customer owes us'], ['payable', 'We owe a supplier'], ['loan', 'A loan we owe'], ['investment', 'Invested elsewhere'], ['capital', 'Owner had put in']].map(([v, t]) => ({ v, t })) },
     { ...f.money, when: is('money') }, { n: 'party_name', label: 'Name', type: 'party', required: true, when: named, need: 'Enter the name' }, { ...ownerField(s), when: is('capital') }, f.business, { ...f.day, label: 'As of' }, { n: 'due_date', label: 'Due date (optional)', type: 'date', when: is('receivable', 'payable') }, f.note]; } },
 };
 /** The people who own something: the owners of the head office, and those of the business in the form. */
@@ -120,7 +116,7 @@ function EntryForm({ kind, preset }: { kind: string; preset: Preset }) {
   return (
     <FormPanel title={k.title} fields={k.build(s, preset, preset.pick ? null : scope)} action="entry" done={`${k.title}: saved`} back={preset.back} extraLabel={k.extraLabel || 'Add a note'} note={!preset.back && switchFor(kind)}
       change={(n, v, d) => { if (kind === 'salary' && n === 'employee_id') return { amount: lined(s.employees.find((e) => String(e.id) === v)?.salary || 0), advance_cut: '' }; if (kind === 'loan_repay' && (n === 'pick' || n === 'month')) return planned(s, d.pick, d.month || s.today.slice(0, 7)); }}
-      shape={(p) => { const out = { ...p, kind }; if (typeof p.pick === 'string') { const [party_id, business_id] = p.pick.split('|'); Object.assign(out, { party_id, business_id }); } remember(out); return kind === 'investment_in' ? { ...out, deal: 'Loan' } : out; }} />
+      shape={(p) => { const out = { ...p, kind }; if (typeof p.pick === 'string') { const [party_id, business_id] = p.pick.split('|'); Object.assign(out, { party_id, business_id }); } remember(out); return kind === 'investment_in' ? { ...out, deal: 'Loan' } : kind === 'business_transfer' ? { ...out, from: p.money, to: p.money } : out; }} />
   );
 }
 export function openEntry(kind: string, preset: Preset = {}) {

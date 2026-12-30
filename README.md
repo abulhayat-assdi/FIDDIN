@@ -29,6 +29,14 @@ The publishable key is meant to be public. The build stops if it is given a secr
 
 All of it is in the app under Settings and Businesses. Nothing about the company is in the code.
 
+## One total, whatever the method
+
+Every business has one sum of money. Cash, bank, bKash, Nagad and Rocket are only the method of an entry: they are kept with it and shown in the lists and the Excel files, but the app never shows a balance for each of them.
+
+## Excel files
+
+The Excel button on Home, Reports and More makes a formatted `.xlsx` for one business, the head office alone, or everything together, for any period. It is written in the browser (`src/lib/xlsx.ts` writes the file, `src/lib/workbook.ts` fills the sheets) from the same figures as the screens. It is for reading, not for restoring: use the backup for that.
+
 ## How a month's profit is shared
 
 The owners' money goes into the head office, which sends it to the businesses. Each business has its own owners. The head office is one of them, with 100% until an investor or partner is added.
@@ -77,7 +85,7 @@ npm run build                # writes out/
 The tests need a local Postgres 16, never the live one. Put its address in `PGURL` (default `postgres://postgres@127.0.0.1:5499`), and the path of a Chromium in `CHROMIUM_PATH` for the browser tests.
 
 ```bash
-npm test                     # money rules, numbers, backup and restore
+npm test                     # money rules, numbers, backup and restore, Excel files
 npm run test:app             # the real app in a browser, on computer and phone sizes
 npm run speed                # 50,000 entries
 ```

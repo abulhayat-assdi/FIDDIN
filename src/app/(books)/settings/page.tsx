@@ -14,8 +14,9 @@ import { headOffice, sharesIn } from '@/lib/derive';
 import { PasswordForm } from '@/components/login';
 import { LookChoice } from '@/components/shell';
 import { download } from '@/components/download';
+import { openExcel } from '@/components/excel';
 
-const TABS = [['business', 'This business'], ['company', 'Company'], ['invoice', 'Invoice'], ['accounts', 'Accounts and categories'], ['people', 'People and password'], ['books', 'Books and backup'], ['activity', 'Activity']] as const;
+const TABS = [['business', 'This business'], ['company', 'Company'], ['invoice', 'Invoice'], ['accounts', 'Categories and methods'], ['people', 'People and password'], ['books', 'Books and backup'], ['activity', 'Activity']] as const;
 type Tab = (typeof TABS)[number][0];
 
 function Form({ fields, shape }: { fields: Field[]; shape?: (p: Record<string, unknown>) => Record<string, unknown> }) {
@@ -25,7 +26,7 @@ function Form({ fields, shape }: { fields: Field[]; shape?: (p: Record<string, u
 }
 function Accounts() {
   const s = useSnap(), group = (t: string, l: Account[]) => <section className="mt-5"><h3>{t}</h3><ul>{l.map((a) => <Row key={a.id} onClick={() => editAccount(a)} title={a.name} end={a.active ? <Pencil size={16} className="text-mute" aria-hidden /> : <Pill>Hidden</Pill>} />)}</ul></section>, cat = (t: string) => s.accounts.filter((a) => a.kind === 'category' && a.type === t);
-  return <><div className="flex items-center justify-between gap-3"><p className="text-mute">Rename these or add your own. Hidden ones stay in old records.</p><button className="btn" onClick={() => editAccount(null)}><Plus size={18} aria-hidden />Add</button></div>{group('Money accounts', s.accounts.filter((a) => a.kind === 'money'))}{group('Expense categories', cat('Expense'))}{group('Income categories', cat('Income'))}</>;
+  return <><div className="flex items-center justify-between gap-3"><p className="text-mute">Rename these or add your own. Hidden ones stay in old records. A payment method only says how something was paid.</p><button className="btn" onClick={() => editAccount(null)}><Plus size={18} aria-hidden />Add</button></div>{group('Payment methods', s.accounts.filter((a) => a.kind === 'money'))}{group('Expense categories', cat('Expense'))}{group('Income categories', cat('Income'))}</>;
 }
 /** Everything that belongs to the business on screen, in one place. */
 function BusinessTab({ id }: { id: number }) {
@@ -33,7 +34,7 @@ function BusinessTab({ id }: { id: number }) {
   const who = sharesIn(s, id, s.today.slice(0, 7)).map((x) => `${x.owner_id === null ? 'Head office' : s.owners.find((o) => o.id === x.owner_id)?.name} ${x.share}%`).join(', ');
   return <><div className="mb-4 flex items-center gap-4"><Tile id={id} size="xl" /><div className="min-w-0"><h2 className="truncate text-2xl">{b.name}</h2><p className="text-mute">{b.description || `Since ${niceDay(b.start_date)}`}</p></div></div>
     <ul><Row onClick={() => editBusiness(b)} title="Name, code and colour" sub={`${b.name}, ${b.code}`} end={<Pencil size={16} className="text-mute" aria-hidden />} /><Row onClick={() => editShares(id)} title="Owners, shares and their salary" sub={who || 'Not set yet'} end={<Pencil size={16} className="text-mute" aria-hidden />} />
-      <Row onClick={() => go('/staff')} title="Staff" sub={staff ? `${staff} working` : 'Nobody yet'} end={<Next />} />{id !== headOffice(s) && <Row onClick={() => go('/products')} title="Products" sub={goods ? `${goods} on sale` : 'None yet'} end={<Next />} />}</ul></>;
+      <Row onClick={() => go('/staff')} title="Staff" sub={staff ? `${staff} working` : 'Nobody yet'} end={<Next />} />{id !== headOffice(s) && <Row onClick={() => go('/products')} title="Products" sub={goods ? `${goods} on sale` : 'None yet'} end={<Next />} />}<Row onClick={() => openExcel(id)} title="Excel file" sub="Its books, to download" end={<Download size={16} className="text-mute" aria-hidden />} /></ul></>;
 }
 function People() {
   const s = useSnap(), r = useRead<{ user_id: string; email: string; name: string }[]>('members', {}), [change, setChange] = useState(false);
@@ -58,7 +59,7 @@ function BooksTab() {
   const s = useSnap(), [step, setStep] = useState(''), [check, setCheck] = useState<string[] | null>(null), [busy, setBusy] = useState(false);
   return <>
     <Form fields={[{ n: 'lock_date', label: 'Lock entries up to this date', type: 'date', value: s.settings.lock_date || '', hint: 'Nothing on or before it can be added or voided.' }, { n: 'allow_negative_stock', label: 'Sell more than you have in stock', type: 'chips', options: [{ v: 'false', t: 'Do not allow' }, { v: 'true', t: 'Allow' }], value: String(s.settings.allow_negative_stock) }]} />
-    <section className="mt-7 border-t border-line pt-6"><h3>Backup</h3><p className="mt-1.5 mb-3.5 text-mute">The free database keeps no copies of its own, so download one every week and keep it in your Google Drive. Last one: {s.last_backup ? clock(s.last_backup) : 'none yet'}. Receipt photos are not in the file.</p><button className="btn" disabled={!!step} onClick={async () => { setStep('starting'); try { await backup(setStep); toast('Backup downloaded'); } catch (e) { toast(problem(e), true); } setStep(''); }}>{step ? <Spin /> : <Download size={18} aria-hidden />}{step ? `Collecting ${step}` : 'Download backup'}</button></section>
+    <section className="mt-7 border-t border-line pt-6"><h3>Backup</h3><p className="mt-1.5 mb-3.5 text-mute">The free database keeps no copies of its own, so download one every week and keep it in your Google Drive. Last one: {s.last_backup ? clock(s.last_backup) : 'none yet'}. Receipt photos are not in the file. To read or print the books, make an Excel file from Reports.</p><button className="btn" disabled={!!step} onClick={async () => { setStep('starting'); try { await backup(setStep); toast('Backup downloaded'); } catch (e) { toast(problem(e), true); } setStep(''); }}>{step ? <Spin /> : <Download size={18} aria-hidden />}{step ? `Collecting ${step}` : 'Download backup'}</button></section>
     <section className="mt-7 border-t border-line pt-6"><h3>Check the books</h3><p className="mt-1.5 mb-3.5 text-mute">Recounts every entry, all stock and every total from the start.</p><button className="btn" disabled={busy} onClick={async () => { setBusy(true); try { setCheck(await read<string[]>('check')); await refresh(); } catch (e) { toast(problem(e), true); } setBusy(false); }}>{busy ? <Spin /> : <ShieldCheck size={18} aria-hidden />}Check now</button>{check && <p role="status" className={cx('mt-3 font-medium', check.length ? 'text-bad' : 'text-good')}>{check.length ? check.join('. ') : 'Everything adds up.'}</p>}</section>
   </>;
 }

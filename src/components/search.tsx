@@ -1,7 +1,7 @@
 'use client';
 // New entry and search: one place that reaches every form, page, person and product.
 import { useState, type ReactNode } from 'react';
-import { ContactRound, Package, PackagePlus, Search, Users, X, type LucideIcon } from 'lucide-react';
+import { ContactRound, FileSpreadsheet, Package, PackagePlus, Search, Users, X, type LucideIcon } from 'lucide-react';
 import { setScope, useScope, useSnap } from '@/lib/store';
 import { qty } from '@/lib/format';
 import { Command, cx, Empty, Tile } from './ui';
@@ -9,6 +9,7 @@ import { hide, show, useGo } from './panels';
 import { GROUPS, KINDS, openEntry } from './entries';
 import { editProduct, editStaff, showContact, showProduct } from './editors';
 import { pagesFor } from './nav';
+import { openExcel } from './excel';
 
 type Hit = { icon?: LucideIcon; lead?: ReactNode; text: string; note?: string; run: () => void };
 function Finder({ find }: { find: boolean }) {
@@ -16,7 +17,7 @@ function Finder({ find }: { find: boolean }) {
   const usable = (id: string) => id !== 'investor_payout' || s.parties.some((p) => p.type === 'Investor');
   const act = (id: string): Hit => ({ icon: KINDS[id].icon, text: KINDS[id].title, run: () => openEntry(id, { back }) });
   const addProduct: Hit = { icon: PackagePlus, text: 'Add product', run: () => editProduct(null, back) };
-  const pages = pagesFor(s, scope).map((p): Hit => ({ icon: p.icon, text: p.name, run: () => go(p.path) }));
+  const pages = pagesFor(s, scope).map((p): Hit => ({ icon: p.icon, text: p.name, run: () => go(p.path) })).concat({ icon: FileSpreadsheet, text: 'Excel file', run: () => openExcel(scope) });
   const groups: [string, Hit[]][] = (!k ? (find ? [['Pages', pages]] : GROUPS.map(([g, ids], i) => [g, [...ids.filter(usable).map(act), ...(i ? [] : [addProduct])]])) : [
     ['Make an entry', Object.keys(KINDS).filter((id) => usable(id) && has(KINDS[id].title + ' ' + KINDS[id].group)).sort((a, b) => Number(KINDS[b].title.toLowerCase().startsWith(k)) - Number(KINDS[a].title.toLowerCase().startsWith(k))).map(act).concat(has('Add product') ? [addProduct] : [])],
     ['Businesses', s.businesses.filter((b) => b.active && has(b.name + ' ' + b.code)).map((b): Hit => ({ lead: <Tile id={b.id} size="s" />, text: b.name, note: 'Show only this', run: () => { setScope(b.id); hide(); } }))],

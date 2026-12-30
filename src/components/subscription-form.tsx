@@ -26,7 +26,7 @@ export function SubscriptionForm({ preset }: { preset: Preset }) {
   const [fields] = useState<Record<string, Field>>(() => {
     const f = base(s, scope), has = (o: { business?: number }) => !!s.businesses.find((b) => b.id === o.business)?.subscriptions, all = businessOptions(s).filter((o) => !s.businesses.find((b) => b.id === o.business)?.head_office), options = all.some(has) ? all.filter(has) : all;
     const one = [preset.business, scope, options.length === 1 ? options[0].business : null].find((x) => x && options.some((o) => o.business === x));
-    return { business: { ...f.business, options, value: one ? String(one) : '' }, month: { n: 'month', label: 'For which month', type: 'month', value: s.today.slice(0, 7), required: true, need: 'Choose the month' }, money: { ...f.money, label: 'Received in' }, day: { ...f.day, label: 'Received on' }, note: { ...f.note, extra: false, label: 'Note (optional)' } };
+    return { business: { ...f.business, options, value: one ? String(one) : '' }, month: { n: 'month', label: 'For which month', type: 'month', value: s.today.slice(0, 7), required: true, need: 'Choose the month' }, money: f.money, day: { ...f.day, label: 'Received on' }, note: { ...f.note, extra: false, label: 'Note (optional)' } };
   });
   const [d, setD] = useState<Values>(() => starting(Object.values(fields), s.today)), [plans, setPlans] = useState<Plan[]>(() => lastPlans(s, d.business_id)), [errors, setErrors] = useState<Values>({}), [busy, setBusy] = useState(false), [receipt, setReceipt] = useState<Receipt | null>(null);
   const request = useRef(''), form = useRef<HTMLFormElement>(null), sent = useRef<string | null>(null);

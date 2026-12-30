@@ -11,10 +11,21 @@ export function balanceOf(s: Snapshot, scope: Scope, account: number): number {
   for (const [b, a, n] of s.balances) if (a === account && (scope === null || b === scope)) t += n;
   return t;
 }
-export function moneyIn(s: Snapshot, scope: Scope) {
-  return s.accounts.filter((a) => a.kind === 'money').map((a) => ({ id: a.id, name: a.name, active: a.active, balance: balanceOf(s, scope, a.id) })).filter((a) => a.active || a.balance);
+/** The money in hand is one sum. bKash, bank or cash only says how an entry was paid. */
+export function cashOf(s: Snapshot, scope: Scope) { return s.accounts.reduce((t, a) => (a.kind === 'money' ? t + balanceOf(s, scope, a.id) : t), 0); }
+
+/**
+ * Where the money in hand comes from: what was put in, earned and spent since the start, and what is tied up in other things.
+ * Every entry has two sides, so these always add up to the money in hand to the paisa.
+ */
+export function tally(s: Snapshot, scope: Scope): { name: string; v: number }[] {
+  const acc = new Map(s.accounts.map((a) => [a.id, a])), ho = headOffice(s), away = scope === ho ? 'Sent to your businesses' : 'From the head office', sum = new Map<string, number>();
+  const kinds: Record<number, string> = { 3000: 'Put in by owners', 3100: 'Taken by owners', 3200: 'Put in by investors', 3300: 'Paid to investors', 3900: 'Opening balances', 1600: away, 2200: away, 3400: scope === ho ? 'Profit from your businesses' : 'Profit sent to the head office', 1200: 'Products in stock', 1300: 'Equipment', 1100: 'Customers still to pay', 2000: 'Suppliers still to pay', 2100: 'Loans', 1400: 'Invested elsewhere', 1500: 'Salary in advance' };
+  const order = ['Opening balances', 'Put in by owners', 'Put in by investors', away, 'Loans', 'Earned', 'Profit from your businesses', 'Spent'];
+  for (const [b, a, n] of s.balances) { const x = acc.get(a); if (!x || x.kind === 'money' || (scope !== null && b !== scope)) continue; const k = x.type === 'Income' ? 'Earned' : x.type === 'Expense' ? 'Spent' : kinds[a] || x.name; sum.set(k, (sum.get(k) || 0) - n); }
+  const at = (k: string) => { const i = order.indexOf(k); return i < 0 ? order.length : i; };
+  return [...sum].filter((x) => x[1]).map(([name, v]) => ({ name, v })).sort((x, y) => at(x.name) - at(y.name));
 }
-export function cashOf(s: Snapshot, scope: Scope) { return moneyIn(s, scope).reduce((t, a) => t + a.balance, 0); }
 
 export type Month = { month: string; income: number; expense: number; profit: number };
 export function monthly(s: Snapshot, scope: Scope, count: number): Month[] {

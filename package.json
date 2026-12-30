@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit",
     "icons": "node scripts/icons.mjs",
     "demo": "node tests/demo.mjs demo && node tests/server.mjs demo",
-    "test": "node --test tests/rules.test.mjs tests/numbers.test.mjs tests/backup.test.mjs tests/sharing.test.mjs",
+    "test": "node --test tests/rules.test.mjs tests/numbers.test.mjs tests/backup.test.mjs tests/sharing.test.mjs tests/excel.test.mjs",
     "test:app": "tests/app.sh",
     "speed": "node tests/speed.mjs"
   },

@@ -3,10 +3,10 @@ import Link from 'next/link';
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import { ArrowDownLeft, Banknote, ChartPie, Check, ChevronLeft, ChevronRight, CircleAlert, Download, Ellipsis, Landmark, List, Package, PackageOpen, Send } from 'lucide-react';
 import { setMonth, setScope, useMonth, useScope, useSnap } from '@/lib/store';
-import { alerts, balanceOf, cashOf, duesOf, headOffice, inScope, isLow, leftOf, moneyIn, monthly, monthSheet, monthsOf, sentTo, spending, standings, subscriptionMonths, type Alert } from '@/lib/derive';
+import { alerts, balanceOf, cashOf, duesOf, headOffice, inScope, isLow, leftOf, monthly, monthSheet, monthsOf, sentTo, spending, standings, subscriptionMonths, tally, type Alert } from '@/lib/derive';
 import { longMonth, money, MONTHS, niceDay, qty } from '@/lib/format';
-import { pair, shade } from '@/lib/colour';
-import { cx, Empty, Head, Mark, Meter, PHONE, Roll, Row, Seg, Tile, useColour } from '@/components/ui';
+import { pair } from '@/lib/colour';
+import { cx, Empty, Head, Mark, Meter, PHONE, Roll, Row, Tile, useColour } from '@/components/ui';
 import { FlowChart } from '@/components/chart';
 import { EntryRow } from '@/components/entry-row';
 import { KINDS, openEntry } from '@/components/entries';
@@ -14,9 +14,9 @@ import { editProduct, showProduct } from '@/components/editors';
 import { openShareOut } from '@/components/share-out';
 import { openFinder } from '@/components/search';
 import { useGo } from '@/components/panels';
+import { ExcelButton } from '@/components/excel';
 
 const watchPhone = (f: () => void) => { const m = matchMedia(PHONE); m.addEventListener('change', f); return () => m.removeEventListener('change', f); };
-let keptSplit: 'account' | 'business' = 'account';
 
 const Fact = ({ to, label, v, note, bad }: { to: string; label: string; v: number; note?: string; bad?: boolean }) => <li><Link href={to} className="-mx-2.5 flex min-h-[52px] items-center gap-3 rounded-xl px-2.5 py-2 leading-tight hover:bg-fill"><span className="flex-1">{label}{note && <small className={cx('block text-sm', bad ? 'text-bad' : 'text-mute')}>{note}</small>}</span><span className="num font-semibold">{money(v)}</span></Link></li>;
 
@@ -31,7 +31,7 @@ export default function Home() {
   const subs = subscriptionMonths(s, scope)[0], software = live.filter((b) => b.subscriptions), only = scope !== null && software.some((b) => b.id === scope);
   // What a business needs most comes first: users for a software, products for a shop.
   const held = ([['/dues', 'Customers owe you', sum(owe), late(owe) ? `${money(late(owe))} overdue` : ''], ['/dues', 'You owe suppliers', sum(pay), late(pay) ? `${money(late(pay))} overdue` : ''], ['/products', 'Stock at cost', goods.reduce((t, p) => t + p.value, 0), low ? `${low} running low` : ''], ['/loans', 'Loans to repay', -balanceOf(s, scope, 2100), ''], ['/loans', 'Invested elsewhere', balanceOf(s, scope, 1400), '']] as [string, string, number, string][]).filter((x) => x[2]);
-  const quick: [string, string][] = isHead ? [['send', 'Send money'], ['owner_add', 'Add money'], ['expense', 'Expense'], ['/profit', 'Share profit'], ['/salary', 'Pay salary'], ['investment_in', 'Loan'], ['transfer', 'Move money'], ['', 'More']]
+  const quick: [string, string][] = isHead ? [['send', 'Send money'], ['owner_add', 'Add money'], ['expense', 'Expense'], ['/profit', 'Share profit'], ['/salary', 'Pay salary'], ['investment_in', 'Loan'], ['owner_take', 'Take money'], ['', 'More']]
     : only ? [['subscription', 'Subscription'], ['expense', 'Expense'], ['income', 'Income'], ['sale', 'New sale'], ['fund', 'Get money'], ['/salary', 'Pay salary'], ['/profit', 'Share profit'], ['', 'More']]
     : [['sale', 'New sale'], ['expense', 'Expense'], ['purchase', 'Buy products'], ['product', 'Add product'], ...(scope === null && software.length ? [['subscription', 'Subscription'] as [string, string]] : [['receive_due', 'Due received'] as [string, string]]), ['income', 'Income'], ...(scope === null ? [['send', 'Send money'] as [string, string]] : [['fund', 'Get money'] as [string, string]]), ['', 'More']];
   const press = (k: string) => (k === 'product' ? editProduct(null) : k === 'send' ? openEntry('business_transfer', { business: ho ?? undefined }) : k === 'fund' ? openEntry('business_transfer', { to: scope! }) : k.startsWith('/') ? go(k) : k ? openEntry(k) : openFinder());
@@ -50,7 +50,7 @@ export default function Home() {
         <section className="order-3 mb-9">
           <div className="mb-3 -ml-2.5 flex items-center"><button className="btn btn-ghost btn-icon disabled:opacity-30!" aria-label="Month before" disabled={!at} onClick={() => pick(at - 1)}><ChevronLeft size={18} aria-hidden /></button><h2 className="min-w-[150px] text-center text-lg" aria-live="polite">{longMonth(now.month)}</h2><button className="btn btn-ghost btn-icon disabled:opacity-30!" aria-label="Month after" disabled={at === months.length - 1} onClick={() => pick(at + 1)}><ChevronRight size={18} aria-hidden /></button></div>
           <dl className="mb-4 grid grid-cols-3 gap-x-2.5 md:flex md:gap-x-12">
-            {([['Earned', now.income, 'size-[11px] rounded bg-hue'], ['Spent', now.expense, 'size-[11px] rounded bg-out'], ['Profit', now.profit, 'w-3.5 border-t-[2.5px] border-ink']] as const).map(([k, v, look]) => <div key={k}><dt className="flex items-center gap-2 text-[15px] text-mute"><i className={look} aria-hidden />{k}</dt><dd className="mt-0.5"><Roll whole v={v} className={cx('text-[clamp(17px,5.4vw,24px)] md:text-2xl', k === 'Profit' && v < 0 && 'text-bad')} />{k === 'Profit' && before && (before.profit !== 0 || v !== 0) && <small className="mt-1 block text-sm leading-tight text-mute">{v === before.profit ? 'Same as ' : `${money(Math.round(Math.abs(v - before.profit) / 100) * 100)} ${v > before.profit ? 'more' : 'less'} than `}{MONTHS[Number(before.month.slice(5)) - 1].slice(0, 3)}</small>}</dd></div>)}
+            {([['Earned', now.income, 'size-[11px] rounded bg-hue'], ['Spent', now.expense, 'size-[11px] rounded bg-out'], ['Profit', now.profit, 'w-3.5 border-t-[2.5px] border-ink']] as const).map(([k, v, look]) => <div key={k}><dt className="flex items-center gap-2 text-[15px] text-mute"><i className={look} aria-hidden />{k}</dt><dd className="mt-0.5"><Roll whole v={v} className={cx('text-[clamp(17px,5.4vw,24px)] md:text-2xl', k === 'Profit' && v < 0 && 'text-bad')} />{k === 'Profit' && before && (before.income !== 0 || before.expense !== 0) && <small className="mt-1 block text-sm leading-tight text-mute">{v === before.profit ? 'Same as ' : `${money(Math.round(Math.abs(v - before.profit) / 100) * 100)} ${v > before.profit ? 'more' : 'less'} than `}{MONTHS[Number(before.month.slice(5)) - 1].slice(0, 3)}</small>}</dd></div>)}
           </dl>
           <FlowChart series={months} chosen={at} pick={pick} />
         </section>
@@ -72,18 +72,17 @@ export default function Home() {
   );
 }
 
+/** One total for every business. How an entry was paid does not split it. */
 function Hand() {
-  const s = useSnap(), scope = useScope(), c = useColour(), go = useGo(), [split, setSplit] = useState(keptSplit), [hot, setHot] = useState<number | null>(null), live = s.businesses.filter((b) => b.active), many = scope === null && live.length > 1;
-  const accounts = moneyIn(s, scope), byAccount = !many || split === 'account'; let step = 0;
-  const parts = byAccount ? accounts.map((a) => ({ id: a.id, name: a.name, v: a.balance, colour: shade(a.balance > 0 ? step++ : 0, c.of(scope), c.dark), run: () => go(`/records?account=${a.id}`) })) : live.map((b) => ({ id: b.id, name: b.name, v: cashOf(s, b.id), colour: pair(c.of(b.id))[0], run: () => setScope(b.id) }));
-  const plus = parts.filter((p) => p.v > 0), total = plus.reduce((t, p) => t + p.v, 0), zero = parts.filter((p) => !p.v);
+  const s = useSnap(), scope = useScope(), c = useColour(), [hot, setHot] = useState<number | null>(null), live = s.businesses.filter((b) => b.active), have = cashOf(s, scope);
+  const parts = scope === null && live.length > 1 ? live.map((b) => ({ id: b.id, name: b.name, v: cashOf(s, b.id), colour: pair(c.of(b.id))[0], run: () => setScope(b.id) })) : [], plus = parts.filter((p) => p.v > 0), total = plus.reduce((t, p) => t + p.v, 0), from = tally(s, scope);
   return (
     <section className="order-1 mb-9">
-      <div className="flex min-h-[38px] items-center justify-between gap-3"><h2 className="text-lg">Money in hand</h2>{many && <Seg small label="Split by" value={split} onChange={(v) => { keptSplit = v; setSplit(v); }} items={[['account', 'By account'], ['business', 'By business']]} />}</div>
-      <Roll whole v={cashOf(s, scope)} className={cx('mt-0.5 mb-4 block text-[clamp(40px,12.5vw,60px)] md:mb-5 md:text-[clamp(44px,5.4vw,68px)]', cashOf(s, scope) < 0 && 'text-bad')} />
-      <div className={cx('flex h-[34px] gap-0.5', !plus.length && 'rounded-lg bg-fill')} aria-hidden>{plus.map((p) => { const pct = Math.min(plus.length > 1 ? 99 : 100, Math.round((p.v / total) * 100)), [bg, ink] = pair(p.colour); return <button key={p.id} type="button" tabIndex={-1} onClick={p.run} onPointerEnter={() => setHot(p.id)} onPointerLeave={() => setHot(null)} className={cx('min-w-[5px] overflow-hidden rounded-md text-left indent-2.5 text-sm font-semibold transition-opacity', hot !== null && hot !== p.id && 'opacity-35')} style={{ flex: `${p.v} 0 0`, background: bg, color: ink }}>{pct >= 9 && `${pct}%`}</button>; })}</div>
-      <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2.5 md:gap-x-[30px]">{parts.filter((p) => p.v).map((p) => <button key={p.id} type="button" onClick={p.run} onPointerEnter={() => setHot(p.id)} onPointerLeave={() => setHot(null)} className="-mx-1.5 -my-1 flex min-h-[44px] gap-2.5 rounded-lg px-1.5 py-1 text-left hover:bg-fill"><i aria-hidden className="mt-1 size-[11px] rounded" style={{ background: p.colour }} /><span><small className="block text-sm text-mute">{p.name}</small><b className={cx('num mt-0.5 block text-[17px] font-semibold', p.v < 0 && 'text-bad')}>{money(p.v)}</b></span></button>)}</div>
-      {zero.length > 0 && <p className="mt-3 text-sm text-mute">Nothing in {zero.map((z) => z.name).join(', ')}</p>}
+      <div className="flex min-h-[38px] items-center justify-between gap-3"><h2 className="text-lg">Money in hand</h2><ExcelButton short className="btn-sm" /></div>
+      <Roll whole v={have} className={cx('mt-0.5 mb-4 block text-[clamp(40px,12.5vw,60px)] md:mb-5 md:text-[clamp(44px,5.4vw,68px)]', have < 0 && 'text-bad')} />
+      {parts.length > 0 && <><div className={cx('flex h-[34px] gap-0.5', !plus.length && 'rounded-lg bg-fill')} aria-hidden>{plus.map((p) => { const pct = Math.min(plus.length > 1 ? 99 : 100, Math.round((p.v / total) * 100)), [bg, ink] = pair(p.colour); return <button key={p.id} type="button" tabIndex={-1} onClick={p.run} onPointerEnter={() => setHot(p.id)} onPointerLeave={() => setHot(null)} className={cx('min-w-[5px] overflow-hidden rounded-md text-left indent-2.5 text-sm font-semibold transition-opacity', hot !== null && hot !== p.id && 'opacity-35')} style={{ flex: `${p.v} 0 0`, background: bg, color: ink }}>{pct >= 9 && `${pct}%`}</button>; })}</div>
+        <div className="mt-4 mb-5 flex flex-wrap gap-x-6 gap-y-2.5 md:gap-x-[30px]">{parts.map((p) => <button key={p.id} type="button" onClick={p.run} onPointerEnter={() => setHot(p.id)} onPointerLeave={() => setHot(null)} className="-mx-1.5 -my-1 flex min-h-[44px] gap-2.5 rounded-lg px-1.5 py-1 text-left hover:bg-fill"><i aria-hidden className="mt-1 size-[11px] rounded" style={{ background: p.colour }} /><span><small className="block text-sm text-mute">{p.name}</small><b className={cx('num mt-0.5 block text-[17px] font-semibold', p.v < 0 && 'text-bad')}>{money(p.v)}</b></span></button>)}</div></>}
+      {from.length > 0 ? <dl aria-label="Where it comes from" className="grid grid-cols-2 gap-x-5 gap-y-3 rounded-[18px] bg-fill px-4 py-3.5 xs:grid-cols-3 md:flex md:flex-wrap md:gap-x-9">{from.map((x) => <div key={x.name} className="min-w-0"><dt className="text-sm leading-tight text-mute">{x.name}</dt><dd className={cx('num mt-0.5 text-[17px] font-semibold', x.v > 0 && 'text-good')}>{x.v > 0 && '+'}{money(x.v)}</dd></div>)}</dl> : <p className="text-mute">Money you add goes up here, and every expense comes off it.</p>}
     </section>
   );
 }
@@ -92,7 +91,7 @@ function Hand() {
 function Start() {
   const s = useSnap(), scope = useScope(), go = useGo(), [off, setOff] = useState(() => { try { return localStorage.getItem('steps') === 'off'; } catch { return false; } });
   const ho = headOffice(s), steps = [
-    { done: s.balances.length > 0, t: 'Put in your opening balances', n: 'What is in cash, bank and mobile accounts today', b: 'Add balance', run: () => openEntry('opening') },
+    { done: s.balances.length > 0, t: 'Put in your opening balances', n: 'The money each business has today', b: 'Add balance', run: () => openEntry('opening') },
     { done: s.products.length > 0, t: 'Add what you sell', n: 'A name and a sale price are enough', b: 'Add product', run: () => editProduct(null) },
     { done: s.recent.some((e) => !e.kind.startsWith('opening')), t: 'Record the first sale or expense', n: 'After that, every number on this page fills in by itself', b: 'New entry', run: () => openFinder() },
     { done: !!(s.settings.invoice_phone || s.settings.invoice_address), t: 'Put your address and phone on invoices', n: 'Customers see it on every bill', b: 'Add details', run: () => go('/settings?tab=invoice') }], left = steps.filter((x) => !x.done).length;
